@@ -1,9 +1,12 @@
-"""This sub-module contains the functions that are specific to the locomotion environments."""
+"""MDP terms used by the FB quadruped environments.
 
-#TODO use isaaclab instead
-from pbl_lab.envs.mdp import *
+Isaac Lab's common terms are re-exported here so environment configurations can
+depend on a single task-local MDP namespace.
+"""
 
-from .observations import * 
-from .events import *
-from .actions import * 
-from .terminations import *
+from isaaclab.envs.mdp import *  # noqa: F401, F403
+
+from .commands import *  # noqa: F401, F403
+from .events import *  # noqa: F401, F403
+from .observations import *  # noqa: F401, F403
+from .rewards import *  # noqa: F401, F403
