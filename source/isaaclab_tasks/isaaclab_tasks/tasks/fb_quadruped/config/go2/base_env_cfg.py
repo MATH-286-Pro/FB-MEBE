@@ -348,11 +348,14 @@ class FbBasicEnvCfg(ManagerBasedRLEnvCfg):
     action_scale = 0.5
     action_space = 12
     policy_space = 45
-    observation_space = 34
-    goal_space = 10
-    critic_space = 54
+    critic_forward_space = 34
+    critic_backward_space = 10   # backward obs is like goal space, if you don't have certain state in goal space, you can't control robot's certain state
+    critic_reg_space = 54
 
+    # Scene
     scene: FbQuadrupedSceneCfg = FbQuadrupedSceneCfg(num_envs=4096, env_spacing=2.0)
+
+    # MDP
     observations: ObservationsCfg = ObservationsCfg()
     actions: ActionsCfg = ActionsCfg()
     commands: CommandsCfg = CommandsCfg()
