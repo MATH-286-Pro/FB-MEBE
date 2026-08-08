@@ -10,6 +10,7 @@ class FbGo2FlatPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     max_iterations = 300
     save_interval = 50
     experiment_name = "fb_go2_flat"
+    obs_groups = {"actor": ["policy"], "critic": ["critic"]}
 
     policy = RslRlPpoActorCriticCfg(
         init_noise_std=1.0,

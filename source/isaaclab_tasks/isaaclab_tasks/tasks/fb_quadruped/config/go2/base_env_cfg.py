@@ -395,5 +395,27 @@ class FbGo2FlatEnvCfg_PLAY(FbGo2FlatEnvCfg):
         self.events.randomize_base_com = None
 
 
+@configclass
+class FbGo2FlatRslEnvCfg(FbGo2FlatEnvCfg):
+    """RSL-RL view containing only tensor-valued actor and critic groups."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.observations.obs = None
+        self.observations.goal = None
+        self.observations.raw = None
+
+
+@configclass
+class FbGo2FlatRslEnvCfg_PLAY(FbGo2FlatEnvCfg_PLAY):
+    """Small deterministic RSL-RL configuration for checkpoint playback."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.observations.obs = None
+        self.observations.goal = None
+        self.observations.raw = None
+
+
 # Backward-compatible name for the initial skeleton.
 MySceneCfg = FbQuadrupedSceneCfg
