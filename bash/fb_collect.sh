@@ -1,1 +1,0 @@
-python scripts/reinforcement_learning/fb_mod/play_collect.py
