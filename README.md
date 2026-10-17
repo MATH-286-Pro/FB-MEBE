@@ -6,7 +6,7 @@
 
 Code for “Maximum Entropy Behavior Exploration for Sim2Real Zero-Shot Reinforcement Learning”.
 
-<img src="pctures/FB-Teaser.png" alt="FB-MEBE teaser" width="900" />
+<img src="docs/FB-Teaser.png" alt="FB-MEBE teaser" width="900" />
 
 </div>
 
