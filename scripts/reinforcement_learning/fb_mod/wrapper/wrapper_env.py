@@ -7,17 +7,20 @@ import gymnasium as gym
 import torch
 import numpy as np
 import copy
+from typing import TypeAlias
 
 from rsl_rl.env import VecEnv
 
-from isaaclab.envs import DirectRLEnv
-from isaaclab_tasks.direct.go2.env_default_abs.go2_env import Go2NormEnv
+from isaaclab.envs import DirectRLEnv, ManagerBasedRLEnv
 
 import gc
 
+IsaacLabRLEnv: TypeAlias = DirectRLEnv | ManagerBasedRLEnv
+
+
 class FB_VecEnvWrapper(VecEnv):
 
-    def __init__(self, env: DirectRLEnv):
+    def __init__(self, env: gym.Env):
         """Initializes the wrapper.
 
         Note:
@@ -30,10 +33,10 @@ class FB_VecEnvWrapper(VecEnv):
             ValueError: When the environment is not an instance of :class:`ManagerBasedRLEnv` or :class:`DirectRLEnv`.
         """
         # check that input is valid
-        if not isinstance(env.unwrapped, DirectRLEnv):
+        if not isinstance(env.unwrapped, (ManagerBasedRLEnv, DirectRLEnv)):
             raise ValueError(
                 "The environment must be inherited from ManagerBasedRLEnv or DirectRLEnv. Environment type:"
-                f" {type(env)}"
+                f" {type(env.unwrapped)}"
             )
         # initialize the wrapper
         self.env = env
@@ -116,7 +119,7 @@ class FB_VecEnvWrapper(VecEnv):
         return cls.__name__
 
     @property
-    def unwrapped(self) -> Go2NormEnv:
+    def unwrapped(self) -> IsaacLabRLEnv:
         """Returns the base environment of the wrapper.
 
         This will be the bare :class:`gymnasium.Env` environment, underneath all layers of wrappers.

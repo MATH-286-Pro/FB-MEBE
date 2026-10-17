@@ -1,0 +1,22 @@
+[package]
+version = "0.1.0"
+title = "FB-MEBE"
+description = "External Isaac Lab tasks and FB training integration for FB-MEBE."
+readme = "README.md"
+repository = "https://github.com/"
+category = "robotics"
+keywords = ["robotics", "reinforcement-learning", "isaaclab", "forward-backward"]
+author = "FB-MEBE Developers"
+maintainer = "FB-MEBE Developers"
+
+[dependencies]
+"isaaclab" = {}
+"isaaclab_assets" = {}
+"isaaclab_tasks" = {}
+"isaaclab_rl" = {}
+
+[core]
+reloadable = false
+
+[[python.module]]
+name = "fb_mebe"

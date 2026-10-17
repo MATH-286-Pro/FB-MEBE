@@ -5,6 +5,9 @@ import gymnasium as gym
 from . import agents
 
 
+_TASK_PACKAGE = __name__.rsplit(".config.go2", maxsplit=1)[0]
+
+
 def _register(task_id: str, env_cfg_entry_point: str, *, rsl_rl: bool = False):
     if task_id in gym.registry:
         return
@@ -16,7 +19,7 @@ def _register(task_id: str, env_cfg_entry_point: str, *, rsl_rl: bool = False):
         kwargs["rsl_rl_cfg_entry_point"] = f"{agents.__name__}.rsl_rl_ppo_cfg:FbGo2FlatPPORunnerCfg"
     gym.register(
         id=task_id,
-        entry_point="isaaclab_tasks.tasks.fb_quadruped.env:FbManagerBasedRLEnv",
+        entry_point=f"{_TASK_PACKAGE}.env:FbManagerBasedRLEnv",
         disable_env_checker=True,
         kwargs=kwargs,
     )

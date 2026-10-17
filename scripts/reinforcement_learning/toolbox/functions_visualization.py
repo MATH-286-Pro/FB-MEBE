@@ -2,7 +2,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 import torch
-import wandb
 from typing import Optional
 import io
 from PIL import Image
@@ -86,4 +85,3 @@ def PLOT_DENSITY(x,
                      xlabel=xlabel, ylabel=ylabel, 
                      colorbar_label=colorbar_label)
     return fig
-

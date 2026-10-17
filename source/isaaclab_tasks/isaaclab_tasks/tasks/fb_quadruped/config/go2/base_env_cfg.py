@@ -352,6 +352,11 @@ class FbBasicEnvCfg(ManagerBasedRLEnvCfg):
     critic_backward_space = 10   # backward obs is like goal space, if you don't have certain state in goal space, you can't control robot's certain state
     critic_reg_space = 54
 
+    # Names consumed by the existing fb_mod configuration adapter.
+    observation_space = critic_forward_space
+    goal_space = critic_backward_space
+    critic_space = critic_reg_space
+
     # Scene
     scene: FbQuadrupedSceneCfg = FbQuadrupedSceneCfg(num_envs=4096, env_spacing=2.0)
 

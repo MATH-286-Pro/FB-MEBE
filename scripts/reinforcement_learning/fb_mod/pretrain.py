@@ -21,7 +21,7 @@ for i, arg in enumerate(sys.argv[1:]):
     else:
         overrides.append(arg)
 
-with hydra.initialize_config_dir(config_dir=os.path.abspath(config_dir), version_base="1.1"):
+with hydra.initialize_config_dir(config_dir=os.path.abspath(config_dir), version_base="1.3"):
     hydra_cfg = hydra.compose(config_name=config_name, overrides=overrides)
 
 app_cfg = {
@@ -36,8 +36,12 @@ simulation_app = AppLauncher(app_cfg).app
 
 ############ IsaacLab Dependency #############
 import gymnasium as gym
-from isaaclab.envs import DirectRLEnvCfg
+from isaaclab.envs import DirectRLEnvCfg, ManagerBasedRLEnvCfg
 from isaaclab_tasks.utils import load_cfg_from_registry
+
+# Register tasks from this repository as an external Isaac Lab extension.
+# This import intentionally happens after AppLauncher created the simulation app.
+import fb_mebe.tasks  # noqa: F401
 
 ############ User Dependency #############
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
@@ -65,7 +69,10 @@ import random
 import time
 from pathlib import Path
 import numpy as np
-import wandb
+try:
+    import wandb
+except ModuleNotFoundError:
+    wandb = None
 import datetime
 import copy
 
@@ -126,6 +133,11 @@ class WORKSPACE:
         # Class
         # 0.create wandb
         if hydra_cfg.wandb.use_wandb:
+            if wandb is None:
+                raise ModuleNotFoundError(
+                    "W&B logging is enabled but 'wandb' is not installed. "
+                    "Install wandb or launch with USE_WANDB=false."
+                )
             wandb.init(entity  = hydra_cfg.wandb.entity, 
                        project = hydra_cfg.wandb.project,
                        group   = hydra_cfg.wandb.group, 
@@ -195,7 +207,8 @@ class WORKSPACE:
     def close(self):
         self.train_env.close()
         self.eval_env.close()
-        wandb.finish()
+        if wandb is not None:
+            wandb.finish()
 
     @property
     def time(self):
@@ -416,7 +429,7 @@ class WORKSPACE:
 
 ########################################################################################################################
 
-def env_cfg_from_hydra(hydra_cfg) -> DirectRLEnvCfg:
+def env_cfg_from_hydra(hydra_cfg) -> ManagerBasedRLEnvCfg | DirectRLEnvCfg:
     env_cfg = load_cfg_from_registry(hydra_cfg.env.task, "env_cfg_entry_point")
     env_cfg.sim.device     = hydra_cfg.env.device    # type: ignore
     env_cfg.scene.num_envs = hydra_cfg.env.num_envs  # type: ignore
@@ -428,13 +441,13 @@ def main():
 
     set_seed_everywhere(hydra_cfg.env.seed)
 
-    env_cfg: DirectRLEnvCfg = env_cfg_from_hydra(hydra_cfg)
+    env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg = env_cfg_from_hydra(hydra_cfg)
 
     # update obs_dim and action_dim for 'agent_cfg', will influence 'agent.model'
     hydra_cfg.agent.model.policy_dim     = env_cfg.policy_space      # type: ignore
-    hydra_cfg.agent.model.obs_dim        = env_cfg.observation_space
-    hydra_cfg.agent.model.goal_dim       = env_cfg.goal_space        # type: ignore
-    hydra_cfg.agent.model.critic_dim     = env_cfg.critic_space      # type: ignore
+    hydra_cfg.agent.model.obs_dim        = env_cfg.critic_forward_space   # type: ignore
+    hydra_cfg.agent.model.goal_dim       = env_cfg.critic_backward_space  # type: ignore
+    hydra_cfg.agent.model.critic_dim     = env_cfg.critic_reg_space       # type: ignore
     hydra_cfg.agent.model.action_dim     = env_cfg.action_space
     hydra_cfg.train.replay_buffer_capacity = hydra_cfg.env.num_envs * hydra_cfg.train.replay_buffer_N
     hydra_cfg.env.action_scale           = env_cfg.action_scale      # type: ignore

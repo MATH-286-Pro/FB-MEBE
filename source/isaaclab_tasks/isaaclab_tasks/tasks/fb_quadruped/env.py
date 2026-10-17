@@ -158,6 +158,9 @@ class FbManagerBasedRLEnv(ManagerBasedRLEnv):
         return self._reg_reward
 
     def get_env_metrics(self) -> dict[str, torch.Tensor]:
-        """Return per-environment metrics consumed by the FB logger."""
+        """Return scalar metrics consumed by the legacy FB logger."""
 
-        return {name: value.clone() for name, value in self._fb_env_metrics.items()}
+        # The legacy FB training logger consumes scalar values.  Its evaluation
+        # logger accepts the same scalars and broadcasts them to each selected
+        # environment, matching the contract of the original Direct Go2 task.
+        return {name: value.detach().float().mean().clone() for name, value in self._fb_env_metrics.items()}

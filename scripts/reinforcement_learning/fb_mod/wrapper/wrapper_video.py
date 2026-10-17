@@ -1,4 +1,7 @@
-import wandb
+try:
+    import wandb
+except ModuleNotFoundError:
+    wandb = None
 import gc
 import os
 import gymnasium as gym
@@ -32,6 +35,8 @@ class RecordVideo_TRAIN_GC(gym.wrappers.RecordVideo):
         )
 
         self.use_wandb = use_wandb # 新增 wandb 选项
+        if self.use_wandb and wandb is None:
+            raise ModuleNotFoundError("Video logging requires the optional 'wandb' package.")
 
 
     # prevent out of memory
@@ -90,6 +95,8 @@ class RecordVideo_EVAL_GC(gym.wrappers.RecordVideo):
         )
 
         self.use_wandb = use_wandb # 新增 wandb 选项
+        if self.use_wandb and wandb is None:
+            raise ModuleNotFoundError("Video logging requires the optional 'wandb' package.")
 
     # prevent out of memory
     # reference: https://github.com/isaac-sim/IsaacLab/issues/1996
