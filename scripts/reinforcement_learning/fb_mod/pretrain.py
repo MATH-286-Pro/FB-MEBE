@@ -3,6 +3,7 @@
 # from metamotivo.fb import FBAgent
 
 ############ Hydra Dependency #############
+import argparse
 import os, sys
 import hydra
 import omegaconf as omgcf
@@ -11,15 +12,10 @@ import omegaconf as omgcf
 config_dir = os.path.join(os.path.dirname(__file__), 'configs')
 
 # Parse config name from command line arguments
-config_name = 'Isaaclab_pretrain_config_base'  # default config
-overrides = []
-for i, arg in enumerate(sys.argv[1:]):
-    if arg.startswith('--config-name='):
-        config_name = arg.split('=', 1)[1]
-    elif i > 0 and sys.argv[i] == '--config-name':
-        config_name = arg
-    else:
-        overrides.append(arg)
+parser = argparse.ArgumentParser(description="Train FB-MEBE with an external Isaac Lab environment.")
+parser.add_argument('--config-name', default='Isaaclab_pretrain_config_go1')
+args_cli, overrides = parser.parse_known_args(args=sys.argv[1:])
+config_name = args_cli.config_name
 
 with hydra.initialize_config_dir(config_dir=os.path.abspath(config_dir), version_base="1.3"):
     hydra_cfg = hydra.compose(config_name=config_name, overrides=overrides)
@@ -47,14 +43,14 @@ import fb_mebe.tasks  # noqa: F401
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 from wrapper.wrapper_env import FB_VecEnvWrapper
 from wrapper.wrapper_video import RecordVideo_TRAIN_GC, RecordVideo_EVAL_GC
-from buffer import DictBuffer
+from fb_agent.buffer import DictBuffer
 from toolbox.dataclass_metrics import TRAIN_METRICS_CLASS, EVAL_METRICS_CLASS
-from toolbox.dataclass_pylance import AGENT_CFG
+from fb_agent.config import AGENT_CFG
 from toolbox.functions_entropy import compute_entropy
 from toolbox.functions_reward import CMDSampler, RewardFunction
 
-from agent_crl.agent import FB_CRL_AGENT
-from agent_meta.fb.agent import FBAgent as FB_META_Agent
+from fb_agent.agent_crl.agent import FB_CRL_AGENT
+from fb_agent.agent_meta.fb.agent import FBAgent as FB_META_Agent
 from toolbox.functions_visualization import PLOT_VALUE, PLOT_DENSITY
 
 ##########################################

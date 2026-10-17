@@ -1,0 +1,7 @@
+# Share FB hyperparameters; robot-specific physics belongs to the environment plugin.
+defaults:
+  - Isaaclab_pretrain_config_go2
+  - _self_
+
+env:
+  task: Isaac-FB-Flat-Unitree-Go1-v0

@@ -66,16 +66,18 @@ from isaaclab.envs import DirectRLEnvCfg, ViewerCfg
 from isaaclab.envs.ui import ViewportCameraController
 from isaaclab_tasks.utils import load_cfg_from_registry
 
+import fb_mebe.tasks  # noqa: F401
+
 ############ User Dependency #############
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 from wrapper.wrapper_env import FB_VecEnvWrapper
 from wrapper.wrapper_video import RecordVideo_EVAL_GC
 
-from buffer import DictBuffer # faster buffer implementation
-from toolbox.dataclass_pylance import AGENT_CFG
+from fb_agent.buffer import DictBuffer # faster buffer implementation
+from fb_agent.config import AGENT_CFG
 from toolbox.functions_reward import reward_fn
 
-from loader.fb_net_loader import FBPolicyLoader
+from fb_agent.inference.fb_net_loader import FBPolicyLoader
 from loader.xbox import XboxGamepad
 ##########################################
 import torch

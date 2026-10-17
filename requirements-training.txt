@@ -1,0 +1,8 @@
+# Install after preparing the selected Isaac Lab environment.
+# Torch/CUDA/Isaac Sim versions remain owned by that environment.
+hydra-core>=1.3
+matplotlib
+scipy
+pillow
+
+# Optional: wandb for remote logging; moviepy for video.

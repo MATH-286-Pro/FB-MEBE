@@ -9,7 +9,6 @@ checkout instead of keeping a version-bound copy.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import sys
 
@@ -38,7 +37,7 @@ def main() -> None:
     if not script_path.is_file():
         raise FileNotFoundError(f"Isaac Lab script not found: {script_path}")
 
-    source = _inject_plugin_import(script_path.read_text(encoding="utf-8"), script_path)
+    source = _inject_plugin_import(source=script_path.read_text(encoding="utf-8"), script_path=script_path)
 
     # Preserve the behavior of invoking the upstream script directly: local
     # helpers such as rsl_rl/cli_args.py remain importable and argparse sees the

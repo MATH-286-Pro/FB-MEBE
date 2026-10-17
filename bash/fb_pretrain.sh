@@ -2,35 +2,28 @@
 
 set -euo pipefail
 
-FB_ROOT="${FB_ROOT:-/home/rog-b860i-ubuntu/Documents/robotics/FB-MEBE}"
-ISAACLAB_ROOT="${ISAACLAB_ROOT:-/home/rog-b860i-ubuntu/Documents/robotics/IsaacLab}"
-ISAACLAB_PYTHON="${ISAACLAB_PYTHON:-/home/rog-b860i-ubuntu/miniconda3/envs/env_isaaclab/bin/python}"
+source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 
 ALGORITHM="${ALGORITHM:-fb_mod}"
 NUM_ENVS="${NUM_ENVS:-1024}"
 MAX_ITERATIONS="${MAX_ITERATIONS:-300}"
 NUM_TRAIN_STEPS="${NUM_TRAIN_STEPS:-150000}"
 SEED="${SEED:-42}"
-CONFIG_NAME="${CONFIG_NAME:-Isaaclab_pretrain_config_go2}"
+ROBOT="${ROBOT:-go1}"
+case "${ROBOT}" in
+    go1) ROBOT_NAME="Go1" ;;
+    go2) ROBOT_NAME="Go2" ;;
+    *) echo "Error: ROBOT must be 'go1' or 'go2'." >&2; exit 2 ;;
+esac
+CONFIG_NAME="${CONFIG_NAME:-Isaaclab_pretrain_config_${ROBOT}}"
 VIDEO_TRAIN="${VIDEO_TRAIN:-false}"
 VIDEO_EVAL="${VIDEO_EVAL:-false}"
 USE_WANDB="${USE_WANDB:-false}"
 
-if [[ ! -x "${ISAACLAB_PYTHON}" ]]; then
-    echo "Error: Isaac Lab Python is not executable: ${ISAACLAB_PYTHON}" >&2
-    exit 1
-fi
-
-FB_PYTHONPATH="${FB_ROOT}/source/fb_mebe"
-if [[ -n "${PYTHONPATH:-}" ]]; then
-    FB_PYTHONPATH="${FB_PYTHONPATH}:${PYTHONPATH}"
-fi
-
-cd "${FB_ROOT}"
 case "${ALGORITHM}" in
     fb_mod)
-        TASK="${TASK:-Isaac-FB-Flat-Unitree-Go2-v0}"
-        exec env -u ROS_DISTRO PYTHONUNBUFFERED=1 PYTHONPATH="${FB_PYTHONPATH}" "${ISAACLAB_PYTHON}" \
+        TASK="${TASK:-Isaac-FB-Flat-Unitree-${ROBOT_NAME}-v0}"
+        exec_isaaclab_python \
             "${FB_ROOT}/scripts/reinforcement_learning/fb_mod/pretrain.py" \
             --config-name="${CONFIG_NAME}" \
             "env.task=${TASK}" \
@@ -43,13 +36,13 @@ case "${ALGORITHM}" in
             "$@"
         ;;
     rsl_rl)
-        TASK="${TASK:-Isaac-FB-Flat-Unitree-Go2-RSL-v0}"
+        TASK="${TASK:-Isaac-FB-Flat-Unitree-${ROBOT_NAME}-RSL-v0}"
         ISAACLAB_SCRIPT="${ISAACLAB_ROOT}/scripts/reinforcement_learning/rsl_rl/train.py"
         if [[ ! -f "${ISAACLAB_SCRIPT}" ]]; then
             echo "Error: Isaac Lab RSL-RL script not found: ${ISAACLAB_SCRIPT}" >&2
             exit 1
         fi
-        exec env -u ROS_DISTRO PYTHONUNBUFFERED=1 PYTHONPATH="${FB_PYTHONPATH}" "${ISAACLAB_PYTHON}" \
+        exec_isaaclab_python \
             "${FB_ROOT}/scripts/isaaclab_plugin_runner.py" \
             "${ISAACLAB_SCRIPT}" \
             --task "${TASK}" \

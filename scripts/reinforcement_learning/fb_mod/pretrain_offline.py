@@ -39,18 +39,20 @@ import gymnasium as gym
 from isaaclab.envs import DirectRLEnvCfg
 from isaaclab_tasks.utils import load_cfg_from_registry
 
+import fb_mebe.tasks  # noqa: F401
+
 ############ User Dependency #############
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 from wrapper.wrapper_env import FB_VecEnvWrapper
 from wrapper.wrapper_video import RecordVideo_TRAIN_GC, RecordVideo_EVAL_GC
-from buffer import DictBuffer
+from fb_agent.buffer import DictBuffer
 from toolbox.dataclass_metrics import TRAIN_METRICS_CLASS, EVAL_METRICS_CLASS
-from toolbox.dataclass_pylance import AGENT_CFG
+from fb_agent.config import AGENT_CFG
 from toolbox.functions_reward import reward_fn
 
-from agent_crl.agent import FB_CRL_AGENT
-from agent_meta.fb.agent import FBAgent as FB_META_Agent
-from agent_meta.fb.agent_AWAC import FBAWAgent as FB_AWAC_Agent
+from fb_agent.agent_crl.agent import FB_CRL_AGENT
+from fb_agent.agent_meta.fb.agent import FBAgent as FB_META_Agent
+from fb_agent.agent_meta.fb.agent_AWAC import FBAWAgent as FB_AWAC_Agent
 from toolbox.functions_visualization import PLOT_VALUE, PLOT_DENSITY
 
 ##########################################

@@ -15,7 +15,7 @@ env:
   headless: true
   
   # Task config
-  task: Isaac-Flat-Unitree-Go2-Rnd-full-FB-v0
+  task: Isaac-FB-Flat-Unitree-Go1-v0
   num_envs: 1024
   seed: 0
 

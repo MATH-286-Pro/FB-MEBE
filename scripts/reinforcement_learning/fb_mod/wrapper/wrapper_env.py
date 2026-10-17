@@ -9,8 +9,6 @@ import numpy as np
 import copy
 from typing import TypeAlias
 
-from rsl_rl.env import VecEnv
-
 from isaaclab.envs import DirectRLEnv, ManagerBasedRLEnv
 
 import gc
@@ -18,7 +16,7 @@ import gc
 IsaacLabRLEnv: TypeAlias = DirectRLEnv | ManagerBasedRLEnv
 
 
-class FB_VecEnvWrapper(VecEnv):
+class FB_VecEnvWrapper:
 
     def __init__(self, env: gym.Env):
         """Initializes the wrapper.
