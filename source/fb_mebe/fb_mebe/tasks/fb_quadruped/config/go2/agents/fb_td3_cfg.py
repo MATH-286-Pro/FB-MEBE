@@ -11,13 +11,13 @@ class FbTd3AgentCfg:
     this registry entry only describes the environment/algorithm interface.
     """
 
-    policy_group: str = "policy"
-    forward_group: str = "obs"
-    goal_group: str = "goal"
-    critic_group: str = "critic"
+    actor_obs_group: str = "actor_obs"
+    critic_forward_obs_group: str = "critic_F_obs"
+    critic_backward_obs_group: str = "critic_B_obs"
+    critic_reg_obs_group: str = "critic_reg_obs"
 
-    policy_dim: int = 45
-    observation_dim: int = 34
-    goal_dim: int = 10
-    critic_dim: int = 54
+    actor_obs_dim: int = 45
+    critic_forward_obs_dim: int = 34
+    critic_backward_obs_dim: int = 10
+    critic_reg_obs_dim: int = 54
     action_dim: int = 12

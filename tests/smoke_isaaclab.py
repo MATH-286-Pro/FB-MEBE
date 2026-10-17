@@ -29,14 +29,23 @@ def main():
         for suffix in ("", "-Play", "-RSL", "-RSL-Play"):
             task = f"Isaac-FB-Flat-Unitree-{robot}{suffix}-v0"
             cfg = load_cfg_from_registry(task_name=task, entry_point_key="env_cfg_entry_point")
+            for old_name in ("policy_space", "observation_space", "goal_space", "critic_space", "action_space"):
+                assert not hasattr(cfg, old_name)
+            assert cfg.observations.actor_obs is not None
+            assert cfg.observations.critic_reg_obs is not None
+            for old_name in ("policy", "obs", "goal", "critic", "raw"):
+                assert not hasattr(cfg.observations, old_name)
             assert f"/{robot}/" in cfg.scene.robot.spawn.usd_path
             assert body in cfg.terminations.illegal_contact.params["sensor_cfg"].body_names
             if "-Play" not in suffix:
                 assert cfg.events.add_base_mass.params["asset_cfg"].body_names == body
                 assert cfg.events.randomize_base_com.params["asset_cfg"].body_names == body
             if "-RSL" in suffix:
-                assert cfg.observations.goal is None
+                assert cfg.observations.critic_F_obs is None
+                assert cfg.observations.critic_B_obs is None
+                assert cfg.observations.raw_obs is None
                 agent_cfg = load_cfg_from_registry(task_name=task, entry_point_key="rsl_rl_cfg_entry_point")
+                assert agent_cfg.obs_groups == {"actor": ["actor_obs"], "critic": ["critic_reg_obs"]}
                 # Match the upstream trainer: deprecated fields intentionally
                 # remain MISSING until its version adapter processes them.
                 import isaaclab_rl.rsl_rl as rsl_rl
@@ -45,6 +54,19 @@ def main():
                         agent_cfg=agent_cfg, installed_version=metadata.version(distribution_name="rsl-rl-lib")
                     )
                 assert agent_cfg.algorithm.learning_rate > 0
+            else:
+                assert cfg.observations.critic_F_obs is not None
+                assert cfg.observations.critic_B_obs is not None
+                assert cfg.observations.raw_obs.concatenate_terms is False
+            fb_cfg = load_cfg_from_registry(task_name=task, entry_point_key="fb_td3_cfg_entry_point")
+            assert (fb_cfg.actor_obs_group, fb_cfg.critic_forward_obs_group, fb_cfg.critic_backward_obs_group, fb_cfg.critic_reg_obs_group) == (
+                "actor_obs", "critic_F_obs", "critic_B_obs", "critic_reg_obs"
+            )
+            assert fb_cfg.actor_obs_dim == cfg.actor_obs_space == 45
+            assert fb_cfg.critic_forward_obs_dim == cfg.critic_forward_space == 34
+            assert fb_cfg.critic_backward_obs_dim == cfg.critic_backward_space == 10
+            assert fb_cfg.critic_reg_obs_dim == cfg.critic_reg_space == 54
+            assert fb_cfg.action_dim == cfg.action_dim == 12
             cfg.validate()
             print(f"PASS config: {task}")
     if args_cli.config_only:
@@ -55,7 +77,8 @@ def main():
     env = gym.make(id=args_cli.task, cfg=cfg)
     try:
         observations, _ = env.reset()
-        for name, dim in (("policy", 45), ("obs", 34), ("goal", 10), ("critic", 54)):
+        assert set(observations) == {"actor_obs", "critic_F_obs", "critic_B_obs", "critic_reg_obs", "raw_obs"}
+        for name, dim in (("actor_obs", 45), ("critic_F_obs", 34), ("critic_B_obs", 10), ("critic_reg_obs", 54)):
             assert observations[name].shape == (2, dim)
         for _ in range(4):
             observations, reward, terminated, truncated, extras = env.step(

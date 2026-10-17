@@ -38,25 +38,25 @@ class FBModel(nn.Module):
         super().__init__()
         self.cfg = config_from_dict(kwargs, MODEL_CFG)
 
-        policy_dim = self.cfg.policy_dim
-        obs_dim    = self.cfg.obs_dim
-        goal_dim   = self.cfg.goal_dim
+        actor_obs_dim = self.cfg.actor_obs_dim
+        critic_forward_obs_dim = self.cfg.critic_forward_obs_dim
+        critic_backward_obs_dim = self.cfg.critic_backward_obs_dim
         action_dim = self.cfg.action_dim
-        critic_dim = self.cfg.critic_dim
+        critic_reg_obs_dim = self.cfg.critic_reg_obs_dim
         arch = self.cfg.archi
 
         # create networks
-        self._forward_map  = build_forward(obs_dim, arch.z_dim, action_dim, arch.f)
-        self._backward_map = build_backward(goal_dim, arch.z_dim, arch.b)
-        self._actor        = build_actor(policy_dim, arch.z_dim, action_dim, arch.actor)
+        self._forward_map = build_forward(input_dim=critic_forward_obs_dim, z_dim=arch.z_dim, action_dim=action_dim, cfg=arch.f)
+        self._backward_map = build_backward(input_dim=critic_backward_obs_dim, z_dim=arch.z_dim, cfg=arch.b)
+        self._actor = build_actor(input_dim=actor_obs_dim, z_dim=arch.z_dim, action_dim=action_dim, cfg=arch.actor)
 
-        self._policy_normalizer = NORMALIZER_CLASS(policy_dim, affine=False, momentum=self.cfg.momentum) if self.cfg.norm_obs else nn.Identity()
-        self._F_normalizer      = NORMALIZER_CLASS(obs_dim,    affine=False, momentum=self.cfg.momentum) if self.cfg.norm_obs else nn.Identity()
-        self._B_normalizer      = NORMALIZER_CLASS(goal_dim,   affine=False, momentum=self.cfg.momentum) if self.cfg.norm_obs else nn.Identity()
-        self._critic_normalizer = NORMALIZER_CLASS(critic_dim, affine=False, momentum=self.cfg.momentum) if self.cfg.norm_obs else nn.Identity()
+        self._actor_obs_normalizer = NORMALIZER_CLASS(num_features=actor_obs_dim, affine=False, momentum=self.cfg.momentum) if self.cfg.norm_obs else nn.Identity()
+        self._critic_forward_obs_normalizer = NORMALIZER_CLASS(num_features=critic_forward_obs_dim,    affine=False, momentum=self.cfg.momentum) if self.cfg.norm_obs else nn.Identity()
+        self._critic_backward_obs_normalizer = NORMALIZER_CLASS(num_features=critic_backward_obs_dim,   affine=False, momentum=self.cfg.momentum) if self.cfg.norm_obs else nn.Identity()
+        self._critic_reg_obs_normalizer = NORMALIZER_CLASS(num_features=critic_reg_obs_dim, affine=False, momentum=self.cfg.momentum) if self.cfg.norm_obs else nn.Identity()
 
         if self.cfg.archi.critic.enable:
-            self._critic        = build_critic(critic_dim, action_dim, arch.critic, output_dim=1)
+            self._critic = build_critic(input_dim=critic_reg_obs_dim, action_dim=action_dim, archi=arch.critic, output_dim=1)
 
     def _prepare_for_train(self) -> None:
         # create TARGET networks
@@ -93,60 +93,60 @@ class FBModel(nn.Module):
         return z
     
     ######################## Network ####################
-    def _policy_normalize(self, policy: torch.Tensor):
-        with torch.no_grad(), eval_mode(self._policy_normalizer):
-            return self._policy_normalizer(policy)
+    def normalize_actor_obs(self, actor_obs: torch.Tensor):
+        with torch.no_grad(), eval_mode(self._actor_obs_normalizer):
+            return self._actor_obs_normalizer(input=actor_obs)
 
-    def _F_normalize(self, obs: torch.Tensor):
-        with torch.no_grad(), eval_mode(self._F_normalizer):
-            return self._F_normalizer(obs)
+    def normalize_critic_forward_obs(self, critic_forward_obs: torch.Tensor):
+        with torch.no_grad(), eval_mode(self._critic_forward_obs_normalizer):
+            return self._critic_forward_obs_normalizer(input=critic_forward_obs)
     
-    def _B_normalize(self, goal: torch.Tensor):
-        with torch.no_grad(), eval_mode(self._B_normalizer):
-            return self._B_normalizer(goal)
+    def normalize_critic_backward_obs(self, critic_backward_obs: torch.Tensor):
+        with torch.no_grad(), eval_mode(self._critic_backward_obs_normalizer):
+            return self._critic_backward_obs_normalizer(input=critic_backward_obs)
     
-    def _critic_normalize(self, critic: torch.Tensor):
-        with torch.no_grad(), eval_mode(self._critic_normalizer):
-            return self._critic_normalizer(critic)
+    def normalize_critic_reg_obs(self, critic_reg_obs: torch.Tensor):
+        with torch.no_grad(), eval_mode(self._critic_reg_obs_normalizer):
+            return self._critic_reg_obs_normalizer(input=critic_reg_obs)
 
     @torch.no_grad()
-    def backward_map(self, obs: torch.Tensor):
-        return self._backward_map(self._B_normalize(obs))
+    def backward_map(self, critic_backward_obs: torch.Tensor):
+        return self._backward_map(x=self.normalize_critic_backward_obs(critic_backward_obs=critic_backward_obs))
 
     @torch.no_grad()
-    def forward_map(self, obs: torch.Tensor, z: torch.Tensor, action: torch.Tensor):
-        return self._forward_map(self._F_normalize(obs), z, action)
+    def forward_map(self, critic_forward_obs: torch.Tensor, z: torch.Tensor, action: torch.Tensor):
+        return self._forward_map(obs=self.normalize_critic_forward_obs(critic_forward_obs=critic_forward_obs), z=z, action=action)
 
     @torch.no_grad()
-    def actor(self, obs: torch.Tensor, z: torch.Tensor, std: float):
-        return self._actor(self._policy_normalize(obs), z, std)
+    def actor(self, actor_obs: torch.Tensor, z: torch.Tensor, std: float):
+        return self._actor(obs=self.normalize_actor_obs(actor_obs=actor_obs), z=z, std=std)
 
-    def act(self, obs: torch.Tensor, z: torch.Tensor, mean: bool = True) -> torch.Tensor:
-        dist = self.actor(obs, z, self.cfg.actor_std)
+    def act(self, actor_obs: torch.Tensor, z: torch.Tensor, mean: bool = True) -> torch.Tensor:
+        dist = self.actor(actor_obs=actor_obs, z=z, std=self.cfg.actor_std)
         if mean:
             return dist.mean
         return dist.sample()
     
     ######################## Inference ####################
-    def reward_inference(self, next_obs: torch.Tensor, reward: torch.Tensor, weight: torch.Tensor | None = None) -> torch.Tensor:
-        num_batches = int(np.ceil(next_obs.shape[0] / self.cfg.inference_batch_size))
+    def reward_inference(self, next_critic_backward_obs: torch.Tensor, reward: torch.Tensor, weight: torch.Tensor | None = None) -> torch.Tensor:
+        num_batches = int(np.ceil(next_critic_backward_obs.shape[0] / self.cfg.inference_batch_size))
         z = 0
         wr = reward if weight is None else reward * weight
         for i in range(num_batches):
             start_idx, end_idx = i * self.cfg.inference_batch_size, (i + 1) * self.cfg.inference_batch_size
-            B = self.backward_map(next_obs[start_idx:end_idx].to(self.cfg.device))
+            B = self.backward_map(critic_backward_obs=next_critic_backward_obs[start_idx:end_idx].to(self.cfg.device))
             z += torch.matmul(wr[start_idx:end_idx].to(self.cfg.device).T, B)
         return self.project_z(z)
 
-    def reward_wr_inference(self, next_obs: torch.Tensor, reward: torch.Tensor) -> torch.Tensor:
-        return self.reward_inference(next_obs, reward, F.softmax(10 * reward, dim=0))
+    def reward_wr_inference(self, next_critic_backward_obs: torch.Tensor, reward: torch.Tensor) -> torch.Tensor:
+        return self.reward_inference(next_critic_backward_obs=next_critic_backward_obs, reward=reward, weight=F.softmax(10 * reward, dim=0))
 
-    def goal_inference(self, next_obs: torch.Tensor) -> torch.Tensor:
-        z = self.backward_map(next_obs)
+    def goal_inference(self, target_critic_backward_obs: torch.Tensor) -> torch.Tensor:
+        z = self.backward_map(critic_backward_obs=target_critic_backward_obs)
         return self.project_z(z)
 
-    def tracking_inference(self, next_obs: torch.Tensor) -> torch.Tensor:
-        z = self.backward_map(next_obs)
+    def tracking_inference(self, next_critic_backward_obs: torch.Tensor) -> torch.Tensor:
+        z = self.backward_map(critic_backward_obs=next_critic_backward_obs)
         for step in range(z.shape[0]):
             end_idx = min(step + self.cfg.seq_length, z.shape[0])
             z[step] = z[step:end_idx].mean(dim=0)

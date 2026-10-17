@@ -13,7 +13,7 @@ class FBAWAgent(FBAgent):
     # https://github.com/hari-sikchi/AWAC/blob/master/AWAC/awac.py
     def update_actor(
         self,
-        OBS: dict[str, torch.Tensor],
+        normalized_observations: dict[str, torch.Tensor],
         action: torch.Tensor,    #00ff00 action from buffer
         z: torch.Tensor,
         clip_grad_norm: float | None,
@@ -22,13 +22,13 @@ class FBAWAgent(FBAgent):
         metrics = {}
         action_buf = action
 
-        dist = self._model._actor(OBS['policy'], z, self._model.cfg.actor_std)
+        dist = self._model._actor(obs=normalized_observations['actor_obs'], z=z, std=self._model.cfg.actor_std)
         action_pi = dist.sample(clip=self.cfg.train.stddev_clip)
 
         # Q function = F(s,a,z) * z.T
         @torch.no_grad()
-        def compute_Q_fb(obs, action, z):
-            Fs = self._model._forward_map(obs, z, action)
+        def compute_Q_fb(critic_forward_obs, action, z):
+            Fs = self._model._forward_map(obs=critic_forward_obs, z=z, action=action)
             Qs_fb = (Fs * z).sum(-1)
             _, _, Q_fb = self.get_targets_uncertainty(Qs_fb, self.cfg.train.actor_pessimism_penalty)
             return Q_fb
@@ -36,11 +36,11 @@ class FBAWAgent(FBAgent):
         # compute weights
         with torch.no_grad():
             # V(s)
-            Q_fb_pi = compute_Q_fb(OBS['obs'], action_pi, z)
+            Q_fb_pi = compute_Q_fb(critic_forward_obs=normalized_observations['critic_F_obs'], action=action_pi, z=z)
             V_fb_pi = Q_fb_pi
 
             # Q(s,a_buf)
-            Q_fb_buf = compute_Q_fb(OBS['obs'], action_buf, z)
+            Q_fb_buf = compute_Q_fb(critic_forward_obs=normalized_observations['critic_F_obs'], action=action_buf, z=z)
 
             # A(s,a_buf) = Q(s,a_buf) - V(s)
             A_pi = Q_fb_buf - V_fb_pi

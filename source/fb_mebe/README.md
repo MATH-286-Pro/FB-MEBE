@@ -18,7 +18,7 @@ ROBOT=go2 bash bash/fb_pretrain.sh
 ALGORITHM=rsl_rl bash bash/fb_pretrain.sh
 ```
 
-The FB observation contract is `policy=45`, `obs=34`, `goal=10`, `critic=54`, with
+The FB observation contract is `actor_obs=45`, `critic_F_obs=34`, `critic_B_obs=10`, `critic_reg_obs=54`, with
 12 joint actions. The RSL-RL variants expose only actor/critic tensor groups.
 Go1 uses the upstream Go1 actuator model and `trunk` selectors; Go2 preserves
 its original asset and `base` selectors. Hyperparameters and algorithm code

@@ -59,10 +59,10 @@ train:
 model:
   device: ${env.device}
 
-  policy_dim: 0     ### MISSING #### #0000ff
-  obs_dim:    0     ### MISSING #### #0000ff
-  goal_dim:   0     ### MISSING #### #0000ff
-  critic_dim: 0     ### MISSING #### #0000ff
+  actor_obs_dim: 0     ### MISSING #### #0000ff
+  critic_forward_obs_dim: 0     ### MISSING #### #0000ff
+  critic_backward_obs_dim: 0     ### MISSING #### #0000ff
+  critic_reg_obs_dim: 0     ### MISSING #### #0000ff
   action_dim: 0     ### MISSING #### #0000ff
   norm_obs: true
   momentum: 0.0005

@@ -153,10 +153,10 @@ class WORKSPACE:
 
             # Environment interaction
             with torch.no_grad():
-                obs = td['obs']
+                observations = td['obs']
                 step_count = td['time'].detach().clone()
                 z = self.agent.refresh_z(z, step_count)
-                action = self.agent.act(obs['policy'], z, mean=False)
+                action = self.agent.act(actor_obs=observations['actor_obs'], z=z, mean=False)
                 
             new_td, _, terminated, _, new_info = self.eval_env.step(action)
             

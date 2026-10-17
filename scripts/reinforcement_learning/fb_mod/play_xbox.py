@@ -204,10 +204,10 @@ class WORKSPACE:
         # 从 replay buffer 中采样用于 reward inference
         with torch.no_grad():
             data = self.replay_buffer['train'].sample(self.train_cfg.num_eval_sample)
-            raw  = dict_to_device(data['raw'], self.agent_device)
-            goal = data['goal'].detach().clone()
+            raw_observations = dict_to_device(d=data['raw_obs'], device=self.agent_device)
+            critic_backward_obs = data['critic_B_obs'].detach().clone()
 
-            Z_Bs = self.agent.backward_map(goal)
+            backward_embeddings = self.agent.backward_map(critic_backward_obs=critic_backward_obs)
 
         # 重置环境
         td, _ = self.eval_env.reset()
@@ -254,14 +254,14 @@ class WORKSPACE:
             self.eval_env.eval_task(torch.stack([torch.tensor(values['LY']), torch.tensor(-values['LX']), torch.tensor(-2.0 * values['RX'])]))
 
             # 基于当前命令计算 reward 并推理 z
-            reward = reward_fn(raw, command) # type: ignore
+            reward = reward_fn(raw_obs=raw_observations, cmd=command) # type: ignore
             reward = torch.tensor(reward, device=self.agent_device, dtype=torch.float32)
-            z_r = self.agent.reward_inference(Z_Bs, reward.T)
+            z_r = self.agent.reward_inference(backward_embeddings=backward_embeddings, reward=reward.T)
             z_r = z_r.expand(self.eval_env.num_envs, -1)
             
             # 使用策略生成动作（将观测转移到 agent_device，动作转回 env device）
-            obs_agent = td['obs']['policy'][:, :self.agent_cfg.model.policy_dim].to(self.agent_device)
-            action = self.agent.act(obs_agent, z_r, mean=True)
+            actor_obs = td['obs']['actor_obs'][:, :self.agent.model_cfg.actor_obs_dim].to(device=self.agent_device)
+            action = self.agent.act(actor_obs=actor_obs, z=z_r, mean=True)
             action = action.to(self.device)  # 转回环境设备
             td, _, _, _, _ = self.eval_env.step(action)
             

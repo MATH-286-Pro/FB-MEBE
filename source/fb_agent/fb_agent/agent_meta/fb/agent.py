@@ -57,8 +57,8 @@ class FBAgent:
         return self._model.cfg.device
 
     
-    def reward_inference(self, next_obs: torch.Tensor, reward: torch.Tensor) -> torch.Tensor:
-        return self._model.reward_inference(next_obs, reward, None)
+    def reward_inference(self, next_critic_backward_obs: torch.Tensor, reward: torch.Tensor) -> torch.Tensor:
+        return self._model.reward_inference(next_critic_backward_obs=next_critic_backward_obs, reward=reward, weight=None)
 
     def setup_training(self) -> None:
         self._model.train(True)
@@ -131,18 +131,18 @@ class FBAgent:
             if self.cfg.model.archi.critic.enable:
                 self.update_critic = CudaGraphModule(self.update_critic, warmup=5)
 
-    def act(self, obs: torch.Tensor, z: torch.Tensor, mean: bool = True) -> torch.Tensor:
-        return self._model.act(obs, z, mean)
+    def act(self, actor_obs: torch.Tensor, z: torch.Tensor, mean: bool = True) -> torch.Tensor:
+        return self._model.act(actor_obs=actor_obs, z=z, mean=mean)
 
     @torch.no_grad()
-    def sample_mixed_z(self, TRAIN_GOAL: dict[str, torch.Tensor] | None = None, *args, **kwargs):
+    def sample_mixed_z(self):
         # samples a batch from the z distribution used to update the networks
         num_explore_sample = int(self.cfg.train.train_goal_ratio * self.cfg.train.batch_size)
         num_random_sample = self.cfg.train.batch_size - num_explore_sample
 
         # reverse sample
-        goal_exp = self.estimator.inverse_sample_from_buffer(num_explore_sample)
-        z_exp = self._model.backward_map(goal_exp)
+        sampled_critic_backward_obs = self.estimator.inverse_sample_from_buffer(num_samples=num_explore_sample)
+        z_exp = self._model.backward_map(critic_backward_obs=sampled_critic_backward_obs)
 
         # random sample
         z_random = self._model.sample_z(num_random_sample, device=self.device)
@@ -155,7 +155,7 @@ class FBAgent:
     def update(self, replay_buffer, step: int) -> Dict[str, torch.Tensor]:
         batch = replay_buffer["train"].sample(self.cfg.train.batch_size)
 
-        obs, action, next_obs, terminated, reward_reg = (
+        observations, action, next_observations, terminated, reward_reg = (
             batch["observation"],
             batch["action"],
             batch["next"]["observation"],
@@ -165,39 +165,39 @@ class FBAgent:
         discount = self.cfg.train.discount * ~terminated
 
         # use obs without noise to update normalizer
-        self._model._policy_normalizer(obs['policy'])
-        self._model._F_normalizer(obs['obs'])
-        self._model._B_normalizer(obs['goal'])
-        self._model._critic_normalizer(obs['critic'])
+        self._model._actor_obs_normalizer(input=observations['actor_obs'])
+        self._model._critic_forward_obs_normalizer(input=observations['critic_F_obs'])
+        self._model._critic_backward_obs_normalizer(input=observations['critic_B_obs'])
+        self._model._critic_reg_obs_normalizer(input=observations['critic_reg_obs'])
 
-        self._model._policy_normalizer(next_obs['policy'])
-        self._model._F_normalizer(next_obs['obs'])
-        self._model._B_normalizer(next_obs['goal'])
-        self._model._critic_normalizer(next_obs['critic'])
+        self._model._actor_obs_normalizer(input=next_observations['actor_obs'])
+        self._model._critic_forward_obs_normalizer(input=next_observations['critic_F_obs'])
+        self._model._critic_backward_obs_normalizer(input=next_observations['critic_B_obs'])
+        self._model._critic_reg_obs_normalizer(input=next_observations['critic_reg_obs'])
 
-        OBS = {
-            "policy": self._model._policy_normalize(obs['policy']),
-            "obs"   : self._model._F_normalize(obs['obs']),
-            "goal"  : self._model._B_normalize(obs['goal']),
-            "critic": self._model._critic_normalize(obs['critic']),
+        normalized_observations = {
+            "actor_obs": self._model.normalize_actor_obs(actor_obs=observations['actor_obs']),
+            "critic_F_obs": self._model.normalize_critic_forward_obs(critic_forward_obs=observations['critic_F_obs']),
+            "critic_B_obs": self._model.normalize_critic_backward_obs(critic_backward_obs=observations['critic_B_obs']),
+            "critic_reg_obs": self._model.normalize_critic_reg_obs(critic_reg_obs=observations['critic_reg_obs']),
         }
-        NEXT_OBS = {
-            "policy": self._model._policy_normalize(next_obs['policy']),
-            "obs"   : self._model._F_normalize(next_obs['obs']),
-            "goal"  : self._model._B_normalize(next_obs['goal']),
-            "critic": self._model._critic_normalize(next_obs['critic']),
+        normalized_next_observations = {
+            "actor_obs": self._model.normalize_actor_obs(actor_obs=next_observations['actor_obs']),
+            "critic_F_obs": self._model.normalize_critic_forward_obs(critic_forward_obs=next_observations['critic_F_obs']),
+            "critic_B_obs": self._model.normalize_critic_backward_obs(critic_backward_obs=next_observations['critic_B_obs']),
+            "critic_reg_obs": self._model.normalize_critic_reg_obs(critic_reg_obs=next_observations['critic_reg_obs']),
         }
 
-        # OBS, NEXT_OBS these capitalized name means they are normalized
+        # Keep normalized observations separate from the replay buffer inputs.
 
         # filter out data with [gz > -0.93]
-        gz = obs['goal'][:, 8]
+        gz = observations['critic_B_obs'][:, 8]
         valid_mask = gz <= -0.93
         if valid_mask.any():
-            self.estimator.observe(obs['goal'][valid_mask])
+            self.estimator.observe(critic_backward_obs=observations['critic_B_obs'][valid_mask])
 
         torch.compiler.cudagraph_mark_step_begin()
-        z = self.sample_mixed_z(TRAIN_GOAL=NEXT_OBS).clone()
+        z = self.sample_mixed_z().clone()
         self.z_buffer.add(z)
 
         q_loss_coef = self.cfg.train.q_loss_coef if self.cfg.train.q_loss_coef > 0 else None
@@ -207,11 +207,11 @@ class FBAgent:
 
         torch.compiler.cudagraph_mark_step_begin()
         metrics = self.update_fb(
-            OBS=OBS,
+            normalized_observations=normalized_observations,
             action=action,
             discount=discount,
-            NEXT_OBS=NEXT_OBS,
-            NEXT_GOAL=NEXT_OBS,
+            normalized_next_observations=normalized_next_observations,
+            normalized_next_critic_backward_obs=normalized_next_observations['critic_B_obs'],
             z=z,
             q_loss_coef=q_loss_coef,
             clip_grad_norm=clip_grad_norm,
@@ -220,10 +220,10 @@ class FBAgent:
         if self.cfg.model.archi.critic.enable:
             metrics.update(
                 self.update_critic(
-                    OBS=OBS,
+                    normalized_observations=normalized_observations,
                     action=action,
                     discount=discount,
-                    NEXT_OBS=NEXT_OBS,
+                    normalized_next_observations=normalized_next_observations,
                     z=z,
                     reward_reg=reward_reg,
                     clip_grad_norm=clip_grad_norm,
@@ -234,7 +234,7 @@ class FBAgent:
         if self.t % self.update_actor_freq == 0:
             metrics.update(
                 self.update_actor(
-                    OBS=OBS,
+                    normalized_observations=normalized_observations,
                     action=action,
                     z=z,
                     clip_grad_norm=clip_grad_norm,
@@ -253,26 +253,26 @@ class FBAgent:
 
     def update_fb(
         self,
-        OBS: dict[str, torch.Tensor],
+        normalized_observations: dict[str, torch.Tensor],
         action: torch.Tensor,
         discount: torch.Tensor,
-        NEXT_OBS: dict[str, torch.Tensor],
-        NEXT_GOAL: dict[str, torch.Tensor],
+        normalized_next_observations: dict[str, torch.Tensor],
+        normalized_next_critic_backward_obs: torch.Tensor,
         z: torch.Tensor,
         q_loss_coef: float | None,
         clip_grad_norm: float | None,
     ) -> Dict[str, torch.Tensor]:
         with torch.no_grad():
-            dist = self._model._actor(NEXT_OBS['policy'], z, self._model.cfg.actor_std)
+            dist = self._model._actor(obs=normalized_next_observations['actor_obs'], z=z, std=self._model.cfg.actor_std)
             next_action = dist.sample(clip=self.cfg.train.stddev_clip)
-            target_Fs = self._model._target_forward_map(NEXT_OBS['obs'], z, next_action)  # num_parallel x batch x z_dim
-            target_B = self._model._target_backward_map(NEXT_GOAL['goal'])  # batch x z_dim
+            target_Fs = self._model._target_forward_map(obs=normalized_next_observations['critic_F_obs'], z=z, action=next_action)  # num_parallel x batch x z_dim
+            target_B = self._model._target_backward_map(x=normalized_next_critic_backward_obs)  # batch x z_dim
             target_Ms = torch.matmul(target_Fs, target_B.T)  # num_parallel x batch x batch
             _, _, target_M = self.get_targets_uncertainty(target_Ms, self.cfg.train.fb_pessimism_penalty)  # batch x batch
 
         # compute FB loss
-        Fs = self._model._forward_map(OBS['obs'], z, action)  # num_parallel x batch x z_dim
-        B = self._model._backward_map(NEXT_GOAL['goal'])  # batch x z_dim
+        Fs = self._model._forward_map(obs=normalized_observations['critic_F_obs'], z=z, action=action)  # num_parallel x batch x z_dim
+        B = self._model._backward_map(x=normalized_next_critic_backward_obs)  # batch x z_dim
         Ms = torch.matmul(Fs, B.T)  # num_parallel x batch x batch
 
         diff = Ms - discount * target_M  # num_parallel x batch x batch
@@ -352,27 +352,27 @@ class FBAgent:
 
     def update_actor(
         self,
-        OBS: dict[str, torch.Tensor],
+        normalized_observations: dict[str, torch.Tensor],
         action: torch.Tensor,
         z: torch.Tensor,
         clip_grad_norm: float | None,
     ) -> Dict[str, torch.Tensor]:
-        return self.update_td3_actor(OBS=OBS, z=z, clip_grad_norm=clip_grad_norm)
+        return self.update_td3_actor(normalized_observations=normalized_observations, z=z, clip_grad_norm=clip_grad_norm)
 
-    def update_td3_actor(self, OBS: torch.Tensor, z: torch.Tensor, clip_grad_norm: float | None) -> Dict[str, torch.Tensor]:
+    def update_td3_actor(self, normalized_observations: dict[str, torch.Tensor], z: torch.Tensor, clip_grad_norm: float | None) -> Dict[str, torch.Tensor]:
 
         metrics = {}
 
-        dist = self._model._actor(OBS['policy'], z, self._model.cfg.actor_std)
+        dist = self._model._actor(obs=normalized_observations['actor_obs'], z=z, std=self._model.cfg.actor_std)
         action = dist.sample(clip=self.cfg.train.stddev_clip)
-        Fs = self._model._forward_map(OBS['obs'], z, action)  # num_parallel x batch x z_dim
+        Fs = self._model._forward_map(obs=normalized_observations['critic_F_obs'], z=z, action=action)  # num_parallel x batch x z_dim
         Qs_fb = (Fs * z).sum(-1)  # num_parallel x batch
         _, _, Q_fb = self.get_targets_uncertainty(Qs_fb, self.cfg.train.actor_pessimism_penalty)  # batch
         actor_loss = -Q_fb.mean()
         metrics["actor_loss_fb"] = actor_loss.detach().clone()
 
         if self.cfg.model.archi.critic.enable:
-            Qs_critic = self._model._critic(OBS['critic'], action)  # with grad
+            Qs_critic = self._model._critic(obs=normalized_observations['critic_reg_obs'], action=action)  # with grad
             _, _, Q_critic = self.get_targets_uncertainty(Qs_critic, self.cfg.train.critic_pessimism_penalty)
             
             actor_loss -= Q_critic.mean() * self.cfg.train.reg_coeff
@@ -390,10 +390,10 @@ class FBAgent:
 
     def update_critic(
             self,
-            OBS: dict[str, torch.Tensor],
+            normalized_observations: dict[str, torch.Tensor],
             action: torch.Tensor,
             discount: torch.Tensor,
-            NEXT_OBS: dict[str, torch.Tensor],
+            normalized_next_observations: dict[str, torch.Tensor],
             z: torch.Tensor,
             reward_reg: torch.Tensor,
             clip_grad_norm: float | None,
@@ -402,15 +402,15 @@ class FBAgent:
         num_parallel = self.cfg.model.archi.critic.num_parallel
 
         with torch.no_grad():
-            dist = self._model._actor(NEXT_OBS['policy'], z, std=self.cfg.model.actor_std)
+            dist = self._model._actor(obs=normalized_next_observations['actor_obs'], z=z, std=self.cfg.model.actor_std)
             next_action = dist.sample(clip=self.cfg.train.stddev_clip)
-            next_Qs = self._model._target_critic(NEXT_OBS['critic'], next_action)
+            next_Qs = self._model._target_critic(obs=normalized_next_observations['critic_reg_obs'], action=next_action)
             Q_mean, Q_unc, next_Q = self.get_targets_uncertainty(next_Qs, self.cfg.train.critic_pessimism_penalty)
 
             target_Q = reward_reg + discount * next_Q
             target_Qs = target_Q.expand(num_parallel, -1, -1)
 
-        Qs = self._model._critic(OBS['critic'], action)  # with grad
+        Qs = self._model._critic(obs=normalized_observations['critic_reg_obs'], action=action)  # with grad
         critic_loss = 0.5 * num_parallel * F.mse_loss(Qs, target_Qs)
 
         # optimize critic
@@ -472,8 +472,8 @@ class FBAgent:
             p_reverse = 0.8
 
             if num_envs > 0 and self.estimator.buffer.size > num_envs * 10:
-                goal_exp = self.estimator.inverse_sample_from_buffer(num_envs)
-                z_exp = self._model.backward_map(goal_exp)
+                sampled_critic_backward_obs = self.estimator.inverse_sample_from_buffer(num_samples=num_envs)
+                z_exp = self._model.backward_map(critic_backward_obs=sampled_critic_backward_obs)
                 z_rnd = self._model.sample_z(num_envs, device=self.cfg.model.device)
                 mix_mask = torch.rand((num_envs, 1), device=self.cfg.model.device) < p_reverse
                 new_z = torch.where(mix_mask, z_exp, z_rnd)
@@ -487,10 +487,10 @@ class FBAgent:
 
     def save(self, path: str):
         torch.save(
-            {'actor':                self._model._actor.state_dict(),
-                'policy_normalizer': self._model._policy_normalizer.state_dict(),
-                'B':                 self._model._backward_map.state_dict(),
-                'B_normalizer':      self._model._B_normalizer.state_dict(),},
-            path
+            obj={'actor': self._model._actor.state_dict(),
+                'actor_obs_normalizer': self._model._actor_obs_normalizer.state_dict(),
+                'backward_map': self._model._backward_map.state_dict(),
+                'critic_backward_obs_normalizer': self._model._critic_backward_obs_normalizer.state_dict(),},
+            f=path
         )
         print(f"Model saved to {path}")

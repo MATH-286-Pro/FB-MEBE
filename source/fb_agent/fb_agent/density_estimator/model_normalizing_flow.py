@@ -228,20 +228,20 @@ class NormalizingFlow(nn.Module):
 class GoalDensityEstimator:
     def __init__(
         self,
-        goal_dim: int,
+        goal_feature_dim: int,
         buffer_size: int = 10000,
         num_layers: int = 6,
         hidden_dim: int = 256,
         beta: float = 1.0,
         device: str = "cuda",
     ):
-        self.goal_dim = goal_dim
+        self.goal_feature_dim = goal_feature_dim
         self.beta = beta
         self.device = device
         
         # Create normalizing flow
         self.flow = NormalizingFlow(
-            input_dim=goal_dim,
+            input_dim=goal_feature_dim,
             num_layers=num_layers,
             hidden_dim=hidden_dim,
             device=device,
@@ -257,7 +257,7 @@ class GoalDensityEstimator:
         Add new goals to the buffer.
         
         Args:
-            goals: New goal observations (batch, goal_dim)
+            goals: New goal observations (batch, goal_feature_dim)
         """
         if isinstance(goals, np.ndarray):
             goals = torch.from_numpy(goals).float().to(self.device)

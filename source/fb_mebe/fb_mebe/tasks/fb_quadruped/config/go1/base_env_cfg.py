@@ -29,7 +29,7 @@ class FbGo1FlatEnvCfg_PLAY(FbGo1FlatEnvCfg):
         super().__post_init__()
         self.scene.num_envs = 50
         self.scene.env_spacing = 2.5
-        self.observations.policy.enable_corruption = False
+        self.observations.actor_obs.enable_corruption = False
         self.events.physics_material = None
         self.events.add_base_mass = None
         self.events.randomize_base_com = None
@@ -41,9 +41,9 @@ class FbGo1FlatRslEnvCfg(FbGo1FlatEnvCfg):
 
     def __post_init__(self):
         super().__post_init__()
-        self.observations.obs = None
-        self.observations.goal = None
-        self.observations.raw = None
+        self.observations.critic_F_obs = None
+        self.observations.critic_B_obs = None
+        self.observations.raw_obs = None
 
 
 @configclass
@@ -52,6 +52,6 @@ class FbGo1FlatRslEnvCfg_PLAY(FbGo1FlatEnvCfg_PLAY):
 
     def __post_init__(self):
         super().__post_init__()
-        self.observations.obs = None
-        self.observations.goal = None
-        self.observations.raw = None
+        self.observations.critic_F_obs = None
+        self.observations.critic_B_obs = None
+        self.observations.raw_obs = None

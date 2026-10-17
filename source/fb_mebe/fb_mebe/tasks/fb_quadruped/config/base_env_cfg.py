@@ -100,12 +100,12 @@ class ActionsCfg:
 class ObservationsCfg:
     """FB observation groups with dimensions compatible with the direct Go2 task.
 
-    The expected quadruped dimensions are ``policy=45``, ``obs=34``,
-    ``goal=10`` and ``critic=54``.
+    The expected quadruped dimensions are ``actor_obs=45``, ``critic_F_obs=34``,
+    ``critic_B_obs=10`` and ``critic_reg_obs=54``.
     """
 
     @configclass
-    class PolicyCfg(ObsGroup):
+    class ActorObsCfg(ObsGroup):
         # 3 + 3 + 3 + 12 + 12 + 12 = 45
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel, noise=UniformNoise(n_min=-0.1, n_max=0.1))
         base_ang_vel = ObsTerm(func=mdp.base_ang_vel, noise=UniformNoise(n_min=-0.2, n_max=0.2))
@@ -119,7 +119,7 @@ class ObservationsCfg:
             self.concatenate_terms = True
 
     @configclass
-    class CriticForwardCfg(ObsGroup):
+    class CriticForwardObsCfg(ObsGroup):
         # 3 + 3 + 3 + 1 + 12 + 12 = 34
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel)
         base_ang_vel = ObsTerm(func=mdp.base_ang_vel)
@@ -133,7 +133,7 @@ class ObservationsCfg:
             self.concatenate_terms = True
 
     @configclass
-    class CriticBackwardCfg(ObsGroup):
+    class CriticBackwardObsCfg(ObsGroup):
         # 3 + 3 + 3 + 1 = 10
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel)
         base_ang_vel = ObsTerm(func=mdp.base_ang_vel)
@@ -145,7 +145,7 @@ class ObservationsCfg:
             self.concatenate_terms = True
 
     @configclass
-    class CriticRegCfg(ObsGroup):
+    class CriticRegObsCfg(ObsGroup):
         # 3 + 3 + 3 + 1 + 12 + 12 + 12 + 4 + 4 = 54
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel)
         base_ang_vel = ObsTerm(func=mdp.base_ang_vel)
@@ -168,7 +168,7 @@ class ObservationsCfg:
             self.concatenate_terms = True
 
     @configclass
-    class RawCfg(ObsGroup):
+    class RawObsCfg(ObsGroup):
         """Named tensors used by the reward-inference utilities."""
 
         vx = ObsTerm(func=mdp.base_lin_vel_component, params={"index": 0})
@@ -219,11 +219,11 @@ class ObservationsCfg:
             self.enable_corruption = False
             self.concatenate_terms = False
 
-    policy: PolicyCfg = PolicyCfg()
-    obs: CriticForwardCfg = CriticForwardCfg()
-    goal: CriticBackwardCfg = CriticBackwardCfg()
-    critic: CriticRegCfg = CriticRegCfg()
-    raw: RawCfg = RawCfg()
+    actor_obs: ActorObsCfg = ActorObsCfg()
+    critic_F_obs: CriticForwardObsCfg = CriticForwardObsCfg()
+    critic_B_obs: CriticBackwardObsCfg = CriticBackwardObsCfg()
+    critic_reg_obs: CriticRegObsCfg = CriticRegObsCfg()
+    raw_obs: RawObsCfg = RawObsCfg()
 
 
 @configclass
@@ -338,18 +338,13 @@ class TerminationsCfg:
 class FbBasicEnvCfg(ManagerBasedRLEnvCfg):
     """Base FB quadruped configuration using the Isaac Lab manager workflow."""
 
-    # Compatibility metadata read by the existing fb_mod launcher.
+    # Observation dimensions exported to the FB agent configuration.
     action_scale = 0.5
-    action_space = 12
-    policy_space = 45
+    action_dim = 12
+    actor_obs_space = 45
     critic_forward_space = 34
     critic_backward_space = 10   # backward obs is like goal space, if you don't have certain state in goal space, you can't control robot's certain state
     critic_reg_space = 54
-
-    # Names consumed by the existing fb_mod configuration adapter.
-    observation_space = critic_forward_space
-    goal_space = critic_backward_space
-    critic_space = critic_reg_space
 
     # Scene
     scene: FbQuadrupedSceneCfg = FbQuadrupedSceneCfg(num_envs=4096, env_spacing=2.0)

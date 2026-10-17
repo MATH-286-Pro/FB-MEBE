@@ -5,14 +5,14 @@ from dataclasses import dataclass
 from fb_agent.config import AGENT_CFG, MODEL_CFG, TRAIN_CFG
 
 class BUFFER:
-    def __init__(self, max_size: int, goal_dim: int, device: str):
+    def __init__(self, max_size: int, critic_backward_obs_dim: int, device: str):
         self.max_size = max_size
-        self.goal_dim = goal_dim
+        self.critic_backward_obs_dim = critic_backward_obs_dim
         self.device = device
-        self.buffer = torch.empty((0, goal_dim), device=device)
+        self.buffer = torch.empty(size=(0, critic_backward_obs_dim), device=device)
 
-    def add(self, goals: torch.Tensor):
-        self.buffer = torch.cat([self.buffer, goals], dim=0)
+    def add(self, critic_backward_obs: torch.Tensor):
+        self.buffer = torch.cat(tensors=[self.buffer, critic_backward_obs], dim=0)
         if len(self.buffer) > self.max_size:
             self.buffer = self.buffer[-self.max_size:]
     @property
@@ -36,7 +36,7 @@ class NF_AGENT:
         self.beta = cfg.train.beta
         self.device = device
         self.estimator = GoalDensityEstimator(
-            goal_dim = len(goal_indices),   # dimension for sliced goal
+            goal_feature_dim = len(goal_indices),   # dimension for sliced goal
             num_layers=10,
             hidden_dim=64,
             buffer_size=train_buffer_size,  # flow's training buffer size < sample buffer size
@@ -44,29 +44,29 @@ class NF_AGENT:
         )
 
         self.buffer = BUFFER(max_size=int(sample_buffer_size), 
-                                           goal_dim=cfg.model.goal_dim, 
+                                           critic_backward_obs_dim=cfg.model.critic_backward_obs_dim,
                                            device=device)
 
         self.update_freq = update_freq
         self.step_count = 0
 
     # training
-    def observe(self, goal_full: torch.Tensor):
+    def observe(self, critic_backward_obs: torch.Tensor):
 
         if self.goal_range_extended is not None:
-            goals_to_check = goal_full[:, self.goal_indices]
+            goals_to_check = critic_backward_obs[:, self.goal_indices]
 
             in_range_min = (goals_to_check >= self.goal_range_extended[:, 0]).all(dim=1)
             in_range_max = (goals_to_check <= self.goal_range_extended[:, 1]).all(dim=1)
             in_range_mask = in_range_min & in_range_max
 
-            goal_full = goal_full[in_range_mask]
+            critic_backward_obs = critic_backward_obs[in_range_mask]
 
         # add data reverse sampling buffer (not for training)
-        self.buffer.add(goal_full)
+        self.buffer.add(critic_backward_obs=critic_backward_obs)
 
         # add data to flow training buffer (for training)
-        goal_slice = goal_full[:, self.goal_indices]
+        goal_slice = critic_backward_obs[:, self.goal_indices]
         self.estimator.update(goal_slice)
     
         # train Flow
@@ -77,7 +77,7 @@ class NF_AGENT:
 
 
     # sample from buffer
-    # return full dimension goal
+    # Return complete backward critic observations, not only density features.
     def inverse_sample_from_buffer(self, num_samples: int)-> torch.Tensor:
         prob = torch.exp(self.estimator.log_prob(self.buffer.buffer[:, self.goal_indices])) + self.cfg.train.eps
         prob_inv = prob ** (-self.beta)

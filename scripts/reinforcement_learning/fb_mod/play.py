@@ -174,21 +174,21 @@ class WORKSPACE:
 
         # 推理阶段
         data = self.replay_buffer['train'].sample(self.train_cfg.num_eval_sample)
-        obs  = data['raw']
-        goal = data['goal'].detach().clone()  # no noise
-        Z_Bs = self.agent.backward_map(goal)
+        raw_observations = data['raw_obs']
+        critic_backward_obs = data['critic_B_obs'].detach().clone()  # no noise
+        backward_embeddings = self.agent.backward_map(critic_backward_obs=critic_backward_obs)
 
-        reward = self.reward_fn.inference(obs, cmd, task)
+        reward = self.reward_fn.inference(raw_obs=raw_observations, cmd=cmd, task=task)
 
-        z_r = self.agent.reward_inference(Z_Bs, reward.T)
+        z_r = self.agent.reward_inference(backward_embeddings=backward_embeddings, reward=reward.T)
         z_r = z_r.expand(self.eval_env.num_envs, -1)  # type: ignore
 
         # 开始测试
         td, _ = self.eval_env.reset()
 
         for _ in range(250):
-            obs = td['obs']
-            action = self.agent.act(obs['policy'][:, :self.agent_cfg.model.policy_dim], z_r, mean=True)
+            observations = td['obs']
+            action = self.agent.act(actor_obs=observations['actor_obs'][:, :self.agent.model_cfg.actor_obs_dim], z=z_r, mean=True)
             td, _, _, _, info = self.eval_env.step(action)
             
             self.eval_metrics.update(

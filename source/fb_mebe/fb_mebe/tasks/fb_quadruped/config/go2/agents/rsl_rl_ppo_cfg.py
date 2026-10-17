@@ -36,7 +36,7 @@ if RslRlMLPModelCfg is not None:
         max_iterations = 300
         save_interval = 50
         experiment_name = "fb_go2_flat"
-        obs_groups = {"actor": ["policy"], "critic": ["critic"]}
+        obs_groups = {"actor": ["actor_obs"], "critic": ["critic_reg_obs"]}
         actor = RslRlMLPModelCfg(
             hidden_dims=[256, 256, 128],
             activation="elu",
@@ -60,7 +60,7 @@ else:
         max_iterations = 300
         save_interval = 50
         experiment_name = "fb_go2_flat"
-        obs_groups = {"actor": ["policy"], "critic": ["critic"]}
+        obs_groups = {"actor": ["actor_obs"], "critic": ["critic_reg_obs"]}
         policy = RslRlPpoActorCriticCfg(
             init_noise_std=1.0,
             actor_obs_normalization=False,

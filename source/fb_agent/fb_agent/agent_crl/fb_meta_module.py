@@ -195,7 +195,7 @@ def simple_embedding(input_dim, hidden_dim, hidden_layers, num_parallel=1):
 
 
 class ForwardMap(nn.Module):
-    def __init__(self, obs_dim, z_dim, action_dim, archi) -> None:
+    def __init__(self, input_dim, z_dim, action_dim, archi) -> None:
         super().__init__()
 
         hidden_dim       = archi.hidden_dim
@@ -208,8 +208,8 @@ class ForwardMap(nn.Module):
         self.num_parallel = num_parallel
         self.hidden_dim = hidden_dim
 
-        self.embed_z  = simple_embedding(obs_dim + z_dim,      hidden_dim, embedding_layers, num_parallel)    #FF0000 这个是什么
-        self.embed_sa = simple_embedding(obs_dim + action_dim, hidden_dim, embedding_layers, num_parallel)    #FF0000 这个是什么
+        self.embed_z  = simple_embedding(input_dim=input_dim + z_dim,      hidden_dim=hidden_dim, hidden_layers=embedding_layers, num_parallel=num_parallel)    #FF0000 这个是什么
+        self.embed_sa = simple_embedding(input_dim=input_dim + action_dim, hidden_dim=hidden_dim, hidden_layers=embedding_layers, num_parallel=num_parallel)    #FF0000 这个是什么
 
         seq = []
         for _ in range(hidden_layers):
@@ -229,14 +229,14 @@ class ForwardMap(nn.Module):
     
 
 class BackwardMap(nn.Module):
-    def __init__(self, goal_dim, z_dim, archi) -> None:
+    def __init__(self, input_dim, z_dim, archi) -> None:
         super().__init__()
 
         hidden_dim       = archi.hidden_dim
         hidden_layers    = archi.hidden_layers
         norm             = archi.norm
 
-        seq = [nn.Linear(goal_dim, hidden_dim), nn.LayerNorm(hidden_dim), nn.Tanh()]
+        seq = [nn.Linear(in_features=input_dim, out_features=hidden_dim), nn.LayerNorm(hidden_dim), nn.Tanh()]
         for _ in range(hidden_layers-1):
             seq += [nn.Linear(hidden_dim, hidden_dim), nn.ReLU()]
         seq += [nn.Linear(hidden_dim, z_dim)]
@@ -250,15 +250,15 @@ class BackwardMap(nn.Module):
 
 
 class Actor(nn.Module):
-    def __init__(self, obs_dim, z_dim, action_dim, archi) -> None:
+    def __init__(self, input_dim, z_dim, action_dim, archi) -> None:
         super().__init__()
 
         hidden_dim       = archi.hidden_dim
         hidden_layers    = archi.hidden_layers
         embedding_layers = archi.embedding_layers
 
-        self.embed_z = simple_embedding(obs_dim + z_dim, hidden_dim, embedding_layers)
-        self.embed_s = simple_embedding(obs_dim, hidden_dim, embedding_layers)
+        self.embed_z = simple_embedding(input_dim=input_dim + z_dim, hidden_dim=hidden_dim, hidden_layers=embedding_layers)
+        self.embed_s = simple_embedding(input_dim=input_dim, hidden_dim=hidden_dim, hidden_layers=embedding_layers)
 
         seq = []
         for _ in range(hidden_layers):

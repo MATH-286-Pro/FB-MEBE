@@ -47,19 +47,19 @@ class FB_VecEnvWrapper:
         else:
             self.num_actions = gym.spaces.flatdim(self.unwrapped.single_action_space)
         if hasattr(self.unwrapped, "observation_manager"):
-            self.num_obs = self.unwrapped.observation_manager.group_obs_dim["policy"][0] # type: ignore
+            self.actor_obs_dim = self.unwrapped.observation_manager.group_obs_dim["actor_obs"][0] # type: ignore
         else:
-            self.num_obs = gym.spaces.flatdim(self.unwrapped.single_observation_space["policy"])
+            self.actor_obs_dim = gym.spaces.flatdim(space=self.unwrapped.single_observation_space["actor_obs"])
         # -- privileged observations
         if (
             hasattr(self.unwrapped, "observation_manager")
-            and "critic" in self.unwrapped.observation_manager.group_obs_dim # type: ignore
+            and "critic_reg_obs" in self.unwrapped.observation_manager.group_obs_dim # type: ignore
         ):
-            self.num_privileged_obs = self.unwrapped.observation_manager.group_obs_dim["critic"][0] # type: ignore
-        elif hasattr(self.unwrapped, "num_states") and "critic" in self.unwrapped.single_observation_space:
-            self.num_privileged_obs = gym.spaces.flatdim(self.unwrapped.single_observation_space["critic"])
+            self.critic_reg_obs_dim = self.unwrapped.observation_manager.group_obs_dim["critic_reg_obs"][0] # type: ignore
+        elif hasattr(self.unwrapped, "num_states") and "critic_reg_obs" in self.unwrapped.single_observation_space:
+            self.critic_reg_obs_dim = gym.spaces.flatdim(space=self.unwrapped.single_observation_space["critic_reg_obs"])
         else:
-            self.num_privileged_obs = 0
+            self.critic_reg_obs_dim = 0
         
         # reset at the start since the RSL-RL runner does not call reset
         self.env.reset()
@@ -97,14 +97,14 @@ class FB_VecEnvWrapper:
         return self.env.action_space
 
     @property
-    def observation_spec(self):
-        """Returns the observation specification of the environment."""
-        return self.env.unwrapped.single_observation_space['policy'] # type: ignore
+    def actor_obs_spec(self):
+        """Returns the actor observation specification of the environment."""
+        return self.env.unwrapped.single_observation_space['actor_obs'] # type: ignore
 
     @property
-    def goal_spec(self):
-        """Returns the goal specification of the environment."""
-        return self.env.unwrapped.single_observation_space['goal'] # type: ignore
+    def critic_backward_obs_spec(self):
+        """Returns the backward critic observation specification of the environment."""
+        return self.env.unwrapped.single_observation_space['critic_B_obs'] # type: ignore
 
     @property
     def action_spec(self):
@@ -134,7 +134,7 @@ class FB_VecEnvWrapper:
             obs_dict = self.unwrapped.observation_manager.compute() # type: ignore
         else:
             obs_dict = self.unwrapped._get_observations() # type: ignore
-        return obs_dict["policy"], {"observations": obs_dict}
+        return obs_dict["actor_obs"], {"observations": obs_dict}
 
     @property
     def episode_length_buf(self) -> torch.Tensor:
@@ -185,14 +185,14 @@ class FB_VecEnvWrapper:
         td = {
             'obs':         copy.deepcopy(obs_dict),
             'time':        self.env.unwrapped.episode_length_buf.unsqueeze(-1).clone(), # type: ignore
-            'done':        torch.zeros(obs_dict['policy'].shape[0], device=self.device, requires_grad=False),
-            'reward_task': torch.zeros(obs_dict['policy'].shape[0], device=self.device, requires_grad=False),
-            'reward_reg':  torch.zeros(obs_dict['policy'].shape[0], device=self.device, requires_grad=False)
+            'done':        torch.zeros(size=obs_dict['actor_obs'].shape[0], device=self.device, requires_grad=False),
+            'reward_task': torch.zeros(size=obs_dict['actor_obs'].shape[0], device=self.device, requires_grad=False),
+            'reward_reg':  torch.zeros(size=obs_dict['actor_obs'].shape[0], device=self.device, requires_grad=False)
         }
 
         info = {
-            # 'qpos': obs_dict['raw'][:, index_qpos].clone(),
-            # 'qvel': obs_dict['raw'][:, index_qvel].clone()
+            # 'qpos': obs_dict['raw_obs'][:, index_qpos].clone(),
+            # 'qvel': obs_dict['raw_obs'][:, index_qvel].clone()
         }
         
         return td, info
@@ -216,8 +216,8 @@ class FB_VecEnvWrapper:
         }
 
         info = {
-            # 'qpos':     obs_dict['raw'][:, index_qpos].clone(),
-            # 'qvel':     obs_dict['raw'][:, index_qvel].clone(),
+            # 'qpos':     obs_dict['raw_obs'][:, index_qpos].clone(),
+            # 'qvel':     obs_dict['raw_obs'][:, index_qvel].clone(),
             'rew_dict': copy.deepcopy(extras['rew_dict']),
             'reg_dict': copy.deepcopy(self.env.unwrapped.get_env_metrics()),
         }

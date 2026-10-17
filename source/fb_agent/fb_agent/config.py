@@ -59,10 +59,10 @@ class TRAIN_CFG:
 class MODEL_CFG:
     device: str = "cpu"
 
-    policy_dim:     int = 0
-    obs_dim:        int = 0
-    goal_dim:       int = 0
-    critic_dim:     int = 0
+    actor_obs_dim: int = 0
+    critic_forward_obs_dim: int = 0
+    critic_backward_obs_dim: int = 0
+    critic_reg_obs_dim: int = 0
     action_dim:     int = 0
 
     norm_obs: bool = True

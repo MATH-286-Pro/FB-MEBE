@@ -114,22 +114,22 @@ class RewardFunction:
 
     # 需要广播
     @torch.no_grad()
-    def inference(self, obs: dict[str, torch.Tensor], cmd: dict[str, torch.Tensor], task: str) -> torch.Tensor:
-        return reward_fn(obs, cmd, task, broadcast=True, chunk_size=self.inference_chunk_size)
+    def inference(self, raw_obs: dict[str, torch.Tensor], cmd: dict[str, torch.Tensor], task: str) -> torch.Tensor:
+        return reward_fn(raw_obs=raw_obs, cmd=cmd, task=task, broadcast=True, chunk_size=self.inference_chunk_size)
 
     # 不用广播
     @torch.no_grad()
-    def eval(self, obs: dict[str, torch.Tensor], cmd: dict[str, torch.Tensor], task: str) -> torch.Tensor:
-        return reward_fn(obs, cmd, task, broadcast=False)
+    def eval(self, raw_obs: dict[str, torch.Tensor], cmd: dict[str, torch.Tensor], task: str) -> torch.Tensor:
+        return reward_fn(raw_obs=raw_obs, cmd=cmd, task=task, broadcast=False)
 
 
-def reward_fn(obs: dict[str, torch.Tensor], 
+def reward_fn(raw_obs: dict[str, torch.Tensor],
               cmd: dict[str, torch.Tensor],
               task: str = "locomotion",
               broadcast: bool = True,
               chunk_size: int = 256) -> torch.Tensor:
     """
-    obs: 多观测
+    raw_obs: 多观测
     cmd: 多命令
     task: 任务类型
     broadcast: 是否需要广播
@@ -147,10 +147,10 @@ def reward_fn(obs: dict[str, torch.Tensor],
         raise ValueError(f"Expected scalar/1D/(num_envs,1) tensor, got shape={tuple(x.shape)}")
 
     # Current state [E]
-    current_wz = _to_1d(obs["wz"])
-    current_lin_vel = torch.stack([_to_1d(obs["vx"]), _to_1d(obs["vy"]), _to_1d(obs["vz"])], dim=-1)   # [E, 3]
-    current_gravity = torch.stack([_to_1d(obs["gx"]), _to_1d(obs["gy"]), _to_1d(obs["gz"])], dim=-1)   # [E, 3]
-    current_height  = _to_1d(obs["base_height"]).unsqueeze(-1)                                         # [E, 1]
+    current_wz = _to_1d(x=raw_obs["wz"])
+    current_lin_vel = torch.stack(tensors=[_to_1d(x=raw_obs["vx"]), _to_1d(x=raw_obs["vy"]), _to_1d(x=raw_obs["vz"])], dim=-1)   # [E, 3]
+    current_gravity = torch.stack(tensors=[_to_1d(x=raw_obs["gx"]), _to_1d(x=raw_obs["gy"]), _to_1d(x=raw_obs["gz"])], dim=-1)   # [E, 3]
+    current_height  = _to_1d(x=raw_obs["base_height"]).unsqueeze(-1)                                         # [E, 1]
 
     # Target state [num_envs]
     target_wz = _to_1d(cmd["wz"])

@@ -212,8 +212,8 @@ class WORKSPACE:
                     
                     # upload normalizer data
                     if hydra_cfg.wandb.use_wandb:
-                        means = self.agent._model._policy_normalizer.mean
-                        stds  = self.agent._model._policy_normalizer.std
+                        means = self.agent._model._actor_obs_normalizer.mean
+                        stds  = self.agent._model._actor_obs_normalizer.std
 
                         RANGE = len(means)
                         # pad indices with leading zeros so wandb sorts keys numerically
@@ -227,18 +227,18 @@ class WORKSPACE:
             if t > 0 and t % 10000 == 0 and self.replay_buffer["train"].size >= self.train_cfg.save_buffer_size:
                 # Sample 10k data from replay buffer
                 sampled_data = self.replay_buffer["train"].sample(self.train_cfg.save_buffer_size)
-                goals = sampled_data['observation']['goal']
+                critic_backward_observations = sampled_data['observation']['critic_B_obs']
                 
-                vx = goals[:, 0].cpu().numpy()
-                vy = goals[:, 1].cpu().numpy()
+                vx = critic_backward_observations[:, 0].cpu().numpy()
+                vy = critic_backward_observations[:, 1].cpu().numpy()
                 dist_image = PLOT_DENSITY(vx, vy)
                 
                 # Calculate convex hull volume for vx, vy, wz
-                goal_3d = goals[:, [0, 1, 5]]
+                goal_3d = critic_backward_observations[:, [0, 1, 5]]
                 hull_3d = ConvexHull(goal_3d.cpu().numpy())
                 convex_hull_volume_3d = hull_3d.volume
 
-                hull_full = ConvexHull(goals.cpu().numpy())
+                hull_full = ConvexHull(critic_backward_observations.cpu().numpy())
                 convex_hull_volume_full = hull_full.volume
  
                 
@@ -287,11 +287,11 @@ class WORKSPACE:
 
                 # Save model)
                 torch.save(
-                    {'actor':             self.agent._model._actor.state_dict(),
-                     'policy_normalizer': self.agent._model._policy_normalizer.state_dict(),
-                     'B':                 self.agent._model._backward_map.state_dict(),
-                     'B_normalizer':      self.agent._model._B_normalizer.state_dict(),},
-                    model_dir / f'model_step_{t}.pt'
+                    obj={'actor': self.agent._model._actor.state_dict(),
+                     'actor_obs_normalizer': self.agent._model._actor_obs_normalizer.state_dict(),
+                     'backward_map': self.agent._model._backward_map.state_dict(),
+                     'critic_backward_obs_normalizer': self.agent._model._critic_backward_obs_normalizer.state_dict(),},
+                    f=model_dir / f'model_step_{t}.pt'
                 )
 
 
@@ -303,24 +303,24 @@ class WORKSPACE:
 
             # 推理阶段
             data = self.replay_buffer['train'].sample(self.train_cfg.num_eval_sample)
-            obs  = data['observation']['raw']
-            goal = data['observation']['goal'].detach().clone()  # no noise
+            raw_observations = data['observation']['raw_obs']
+            critic_backward_obs = data['observation']['critic_B_obs'].detach().clone()  # no noise
 
             command = copy.deepcopy(self._default_command)
             command['lin_vel'][:2] = torch.tensor(command_xyw[0:2], device=self.device)
             command['ang_vel'][2]  = torch.tensor(command_xyw[2],   device=self.device)
 
-            reward = reward_fn(obs, command)
+            reward = reward_fn(raw_obs=raw_observations, cmd=command)
 
-            z_r = self.agent.reward_inference(goal, reward)
+            z_r = self.agent.reward_inference(next_critic_backward_obs=critic_backward_obs, reward=reward)
             z_r = z_r.expand(self.eval_env.num_envs, -1)  # type: ignore
 
             # 开始测试
             td, _ = self.eval_env.reset()
 
             for _ in range(250):
-                obs = td['obs']
-                action = self.agent.act(obs['policy'], z_r, mean=True)
+                observations = td['obs']
+                action = self.agent.act(actor_obs=observations['actor_obs'], z=z_r, mean=True)
                 td, _, _, _, info = self.eval_env.step(action)
                 
                 self.eval_metrics.update_rew(f"{command_xyw}", td['reward_task'], info['rew_dict'])
@@ -346,12 +346,12 @@ def main():
 
     env_cfg: DirectRLEnvCfg = env_cfg_from_hydra(hydra_cfg)
 
-    # update obs_dim and action_dim for 'agent_cfg', will influence 'agent.model'
-    hydra_cfg.agent.model.policy_dim     = env_cfg.policy_space      # type: ignore
-    hydra_cfg.agent.model.obs_dim        = env_cfg.observation_space
-    hydra_cfg.agent.model.goal_dim       = env_cfg.goal_space        # type: ignore
-    hydra_cfg.agent.model.critic_dim     = env_cfg.critic_space      # type: ignore
-    hydra_cfg.agent.model.action_dim     = env_cfg.action_space
+    # Copy the environment's observation and action dimensions into the model config.
+    hydra_cfg.agent.model.actor_obs_dim = env_cfg.actor_obs_space      # type: ignore
+    hydra_cfg.agent.model.critic_forward_obs_dim = env_cfg.critic_forward_space
+    hydra_cfg.agent.model.critic_backward_obs_dim = env_cfg.critic_backward_space        # type: ignore
+    hydra_cfg.agent.model.critic_reg_obs_dim = env_cfg.critic_reg_space      # type: ignore
+    hydra_cfg.agent.model.action_dim     = env_cfg.action_dim
     hydra_cfg.train.replay_buffer_capacity = hydra_cfg.env.num_envs * hydra_cfg.train.replay_buffer_N
     hydra_cfg.env.action_scale           = env_cfg.action_scale      # type: ignore
 

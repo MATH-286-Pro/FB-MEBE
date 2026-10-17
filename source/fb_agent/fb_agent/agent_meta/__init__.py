@@ -12,15 +12,18 @@ import torch
 import json
 import safetensors.torch
 
+from fb_agent.checkpoint import migrate_model_config, migrate_model_state_dict
+
 
 def load_model(path: str, device: str | None, cls: Any):
     model_dir = Path(path)
     with (model_dir / "config.json").open() as f:
-        loaded_config = json.load(f)
+        loaded_config = migrate_model_config(config=json.load(fp=f))
     if device is not None:
         loaded_config["device"] = device
     loaded_agent = cls(**loaded_config)
-    safetensors.torch.load_model(loaded_agent, model_dir / "model.safetensors", device=device)
+    state_dict = safetensors.torch.load_file(filename=model_dir / "model.safetensors", device=device or "cpu")
+    loaded_agent.load_state_dict(state_dict=migrate_model_state_dict(state_dict=state_dict))
     # loaded_agent.load_state_dict(
     #     torch.load(model_dir / "model.pt", weights_only=True, map_location=device)
     # )

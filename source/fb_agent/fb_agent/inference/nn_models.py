@@ -100,19 +100,19 @@ class eval_mode:
 # Creation utils
 ##########################
 
-def build_backward(obs_dim, z_dim, cfg):
-    return BackwardMap(obs_dim, z_dim, cfg.hidden_dim, cfg.hidden_layers, cfg.norm)
+def build_backward(input_dim, z_dim, cfg):
+    return BackwardMap(input_dim=input_dim, z_dim=z_dim, hidden_dim=cfg.hidden_dim, hidden_layers=cfg.hidden_layers, norm=cfg.norm)
 
-def build_forward(obs_dim, z_dim, action_dim, cfg, output_dim=None):
+def build_forward(input_dim, z_dim, action_dim, cfg, output_dim=None):
     if cfg.ensemble_mode == "seq":
-        return SequetialFMap(obs_dim, z_dim, action_dim, cfg)
+        return SequetialFMap(input_dim=input_dim, z_dim=z_dim, action_dim=action_dim, cfg=cfg)
     elif cfg.ensemble_mode == "vmap":
         raise NotImplementedError("vmap ensemble mode is currently not supported")
     
     assert cfg.ensemble_mode == "batch", "Invalid value for ensemble_mode. Use {'batch', 'seq', 'vmap'}"
-    return _build_batch_forward(obs_dim, z_dim, action_dim, cfg, output_dim)
+    return _build_batch_forward(input_dim=input_dim, z_dim=z_dim, action_dim=action_dim, cfg=cfg, output_dim=output_dim)
     
-def _build_batch_forward(obs_dim, z_dim, action_dim, cfg, output_dim=None, parallel=True):
+def _build_batch_forward(input_dim, z_dim, action_dim, cfg, output_dim=None, parallel=True):
     if cfg.model == "residual":
         forward_cls = ResidualForwardMap
     elif cfg.model == "simple":
@@ -120,19 +120,19 @@ def _build_batch_forward(obs_dim, z_dim, action_dim, cfg, output_dim=None, paral
     else:
         raise ValueError(f"Unsupported forward_map model {cfg.model}")
     num_parallel = cfg.num_parallel if parallel else 1
-    return forward_cls(obs_dim, z_dim, action_dim, cfg.hidden_dim, cfg.hidden_layers, cfg.embedding_layers, num_parallel, output_dim)
+    return forward_cls(input_dim=input_dim, z_dim=z_dim, action_dim=action_dim, hidden_dim=cfg.hidden_dim, hidden_layers=cfg.hidden_layers, embedding_layers=cfg.embedding_layers, num_parallel=num_parallel, output_dim=output_dim)
 
-def build_actor(obs_dim, z_dim, action_dim, cfg):
+def build_actor(input_dim, z_dim, action_dim, cfg):
     if cfg.model == "residual":
         actor_cls = ResidualActor
     elif cfg.model == "simple":
         actor_cls = Actor
     else:
         raise ValueError(f"Unsupported actor model {cfg.model}")
-    return actor_cls(obs_dim, z_dim, action_dim, cfg.hidden_dim, cfg.hidden_layers, cfg.embedding_layers)
+    return actor_cls(input_dim=input_dim, z_dim=z_dim, action_dim=action_dim, hidden_dim=cfg.hidden_dim, hidden_layers=cfg.hidden_layers, embedding_layers=cfg.embedding_layers)
 
-def build_discriminator(obs_dim, z_dim, cfg):
-    return Discriminator(obs_dim, z_dim, cfg.hidden_dim, cfg.hidden_layers)
+def build_discriminator(input_dim, z_dim, cfg):
+    return Discriminator(input_dim=input_dim, z_dim=z_dim, hidden_dim=cfg.hidden_dim, hidden_layers=cfg.hidden_layers)
 
 def linear(input_dim, output_dim, num_parallel=1):
     if num_parallel > 1:
@@ -150,9 +150,9 @@ def layernorm(input_dim, num_parallel=1):
 ##########################
 
 class BackwardMap(nn.Module):
-    def __init__(self, goal_dim, z_dim, hidden_dim, hidden_layers: int = 2, norm=True) -> None:
+    def __init__(self, input_dim, z_dim, hidden_dim, hidden_layers: int = 2, norm=True) -> None:
         super().__init__()
-        seq = [nn.Linear(goal_dim, hidden_dim), nn.LayerNorm(hidden_dim), nn.Tanh()]
+        seq = [nn.Linear(in_features=input_dim, out_features=hidden_dim), nn.LayerNorm(hidden_dim), nn.Tanh()]
         for _ in range(hidden_layers-1):
             seq += [nn.Linear(hidden_dim, hidden_dim), nn.ReLU()]
         seq += [nn.Linear(hidden_dim, z_dim)]
@@ -174,15 +174,15 @@ def simple_embedding(input_dim, hidden_dim, hidden_layers, num_parallel=1):
 
 
 class ForwardMap(nn.Module):
-    def __init__(self, obs_dim, z_dim, action_dim, hidden_dim, hidden_layers: int = 1, 
+    def __init__(self, input_dim, z_dim, action_dim, hidden_dim, hidden_layers: int = 1,
                  embedding_layers: int = 2, num_parallel: int = 2, output_dim=None) -> None:
         super().__init__()
         self.z_dim = z_dim
         self.num_parallel = num_parallel
         self.hidden_dim = hidden_dim
 
-        self.embed_z = simple_embedding(obs_dim + z_dim, hidden_dim, embedding_layers, num_parallel)
-        self.embed_sa = simple_embedding(obs_dim + action_dim, hidden_dim, embedding_layers, num_parallel)
+        self.embed_z = simple_embedding(input_dim=input_dim + z_dim, hidden_dim=hidden_dim, hidden_layers=embedding_layers, num_parallel=num_parallel)
+        self.embed_sa = simple_embedding(input_dim=input_dim + action_dim, hidden_dim=hidden_dim, hidden_layers=embedding_layers, num_parallel=num_parallel)
 
         seq = []
         for _ in range(hidden_layers):
@@ -201,10 +201,10 @@ class ForwardMap(nn.Module):
 
 
 class SequetialFMap(nn.Module):
-    def __init__(self, obs_dim, z_dim, action_dim, cfg, output_dim=None):
+    def __init__(self, input_dim, z_dim, action_dim, cfg, output_dim=None):
         super().__init__()
-        self.models = nn.ModuleList([_build_batch_forward(obs_dim, z_dim, action_dim, 
-                                                          cfg, output_dim, parallel=False) for _ in range(cfg.num_parallel)])
+        self.models = nn.ModuleList(modules=[_build_batch_forward(input_dim=input_dim, z_dim=z_dim, action_dim=action_dim,
+                                                          cfg=cfg, output_dim=output_dim, parallel=False) for _ in range(cfg.num_parallel)])
 
     def forward(self, obs: torch.Tensor, z: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
         predictions = [model(obs, z, action) for model in self.models]
@@ -212,12 +212,12 @@ class SequetialFMap(nn.Module):
 
 
 class Actor(nn.Module):
-    def __init__(self, obs_dim, z_dim, action_dim, hidden_dim, hidden_layers: int = 1, 
+    def __init__(self, input_dim, z_dim, action_dim, hidden_dim, hidden_layers: int = 1,
                  embedding_layers: int = 2) -> None:
         super().__init__()
 
-        self.embed_z = simple_embedding(obs_dim + z_dim, hidden_dim, embedding_layers)
-        self.embed_s = simple_embedding(obs_dim, hidden_dim, embedding_layers)
+        self.embed_z = simple_embedding(input_dim=input_dim + z_dim, hidden_dim=hidden_dim, hidden_layers=embedding_layers)
+        self.embed_s = simple_embedding(input_dim=input_dim, hidden_dim=hidden_dim, hidden_layers=embedding_layers)
 
         seq = []
         for _ in range(hidden_layers):
@@ -236,9 +236,9 @@ class Actor(nn.Module):
 
 
 class Discriminator(nn.Module):
-    def __init__(self, obs_dim, z_dim, hidden_dim, hidden_layers) -> None:
+    def __init__(self, input_dim, z_dim, hidden_dim, hidden_layers) -> None:
         super().__init__()
-        seq = [nn.Linear(obs_dim + z_dim, hidden_dim), nn.LayerNorm(hidden_dim), nn.Tanh()]
+        seq = [nn.Linear(in_features=input_dim + z_dim, out_features=hidden_dim), nn.LayerNorm(hidden_dim), nn.Tanh()]
         for _ in range(hidden_layers-1):
             seq += [nn.Linear(hidden_dim, hidden_dim), nn.ReLU()]
         seq += [nn.Linear(hidden_dim, 1)]
@@ -297,15 +297,15 @@ def residual_embedding(input_dim, hidden_dim, hidden_layers, num_parallel=1):
 
 
 class ResidualForwardMap(nn.Module):
-    def __init__(self, obs_dim, z_dim, action_dim, hidden_dim, hidden_layers: int = 1, 
+    def __init__(self, input_dim, z_dim, action_dim, hidden_dim, hidden_layers: int = 1,
                  embedding_layers: int = 2, num_parallel: int = 2, output_dim=None) -> None:
         super().__init__()
         self.z_dim = z_dim
         self.num_parallel = num_parallel
         self.hidden_dim = hidden_dim
 
-        self.embed_z = residual_embedding(obs_dim + z_dim, hidden_dim, embedding_layers, num_parallel)
-        self.embed_sa = residual_embedding(obs_dim + action_dim, hidden_dim, embedding_layers, num_parallel)
+        self.embed_z = residual_embedding(input_dim=input_dim + z_dim, hidden_dim=hidden_dim, hidden_layers=embedding_layers, num_parallel=num_parallel)
+        self.embed_sa = residual_embedding(input_dim=input_dim + action_dim, hidden_dim=hidden_dim, hidden_layers=embedding_layers, num_parallel=num_parallel)
 
         seq = [ResidualBlock(hidden_dim, num_parallel) for _ in range(hidden_layers)]
         seq += [Block(hidden_dim, output_dim if output_dim else z_dim, False, num_parallel)]
@@ -322,12 +322,12 @@ class ResidualForwardMap(nn.Module):
 
 
 class ResidualActor(nn.Module):
-    def __init__(self, obs_dim, z_dim, action_dim, hidden_dim, hidden_layers: int = 1, 
+    def __init__(self, input_dim, z_dim, action_dim, hidden_dim, hidden_layers: int = 1,
                  embedding_layers: int = 2) -> None:
         super().__init__()
 
-        self.embed_z = residual_embedding(obs_dim + z_dim, hidden_dim, embedding_layers)
-        self.embed_s = residual_embedding(obs_dim, hidden_dim, embedding_layers)
+        self.embed_z = residual_embedding(input_dim=input_dim + z_dim, hidden_dim=hidden_dim, hidden_layers=embedding_layers)
+        self.embed_s = residual_embedding(input_dim=input_dim, hidden_dim=hidden_dim, hidden_layers=embedding_layers)
 
         seq = [ResidualBlock(hidden_dim) for _ in range(hidden_layers)] + [Block(hidden_dim, action_dim, False)]
         self.policy = nn.Sequential(*seq)

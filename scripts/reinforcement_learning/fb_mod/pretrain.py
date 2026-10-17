@@ -229,7 +229,7 @@ class WORKSPACE:
 
             # Environment interaction
             with torch.no_grad():
-                obs = td['obs']
+                observations = td['obs']
                 step_count = td['time'].detach().clone()
                 z = self.agent.refresh_z(z, step_count)
 
@@ -241,7 +241,7 @@ class WORKSPACE:
                         # Which breaks the reproducibility
                         # action = torch.tensor(self.train_env.action_space.sample(), device = self.device) * 0.5
                 else:
-                    action = self.agent.act(obs['policy'], z, mean=False)
+                    action = self.agent.act(actor_obs=observations['actor_obs'], z=z, mean=False)
                 
             new_td, _, terminated, _, new_info = self.train_env.step(action)
             
@@ -294,8 +294,8 @@ class WORKSPACE:
 
                     # upload normalizer data
                     if hydra_cfg.wandb.use_wandb and self.agent_cfg.model.norm_obs:
-                        means = self.agent._model._policy_normalizer.mean
-                        stds  = self.agent._model._policy_normalizer.std
+                        means = self.agent._model._actor_obs_normalizer.mean
+                        stds  = self.agent._model._actor_obs_normalizer.std
 
                         RANGE = len(means)
                         # pad indices with leading zeros so wandb sorts keys numerically
@@ -332,10 +332,10 @@ class WORKSPACE:
                 #     step_id = self.train_env.env.step_id
                     
                 # for _ in range(300):
-                #     obs = td['obs']
+                #     observations = td['obs']
                 #     step_count = td['time'].detach().clone()
                 #     z = self.agent.refresh_z(z, step_count)
-                #     action = self.agent.act(obs['policy'], z, mean=False)
+                #     action = self.agent.act(actor_obs=observations['actor_obs'], z=z, mean=False)
                 #     td, _, _, _, _ = self.train_env.step(action)
 
                 # if hydra_cfg.env.video_train:
@@ -348,15 +348,15 @@ class WORKSPACE:
 
                 # Sample 10k data from replay buffer
                 sampled_data = self.replay_buffer["train"].sample(self.train_cfg.save_buffer_size)
-                goals = sampled_data['observation']['goal']
+                critic_backward_observations = sampled_data['observation']['critic_B_obs']
                 
                 # Scatter Plots
-                dist_image_vx_vy = PLOT_DENSITY(goals[:, VX], goals[:, VY])
-                dist_image_vx_wz = PLOT_DENSITY(goals[:, VX], goals[:, WZ])
+                dist_image_vx_vy = PLOT_DENSITY(critic_backward_observations[:, VX], critic_backward_observations[:, VY])
+                dist_image_vx_wz = PLOT_DENSITY(critic_backward_observations[:, VX], critic_backward_observations[:, WZ])
 
                 # compute entropy
-                entropy_VxVyWz = compute_entropy(goals[:, [VX, VY, WZ]], ENTROPY_RANGE_DICT, bins=50)
-                entropy_GxGyGz = compute_entropy(goals[:, [GX, GY, GZ]], ENTROPY_RANGE_DICT, bins=50)
+                entropy_VxVyWz = compute_entropy(critic_backward_observations[:, [VX, VY, WZ]], ENTROPY_RANGE_DICT, bins=50)
+                entropy_GxGyGz = compute_entropy(critic_backward_observations[:, [GX, GY, GZ]], ENTROPY_RANGE_DICT, bins=50)
 
                 # Log to wandb
                 if hydra_cfg.wandb.use_wandb:
@@ -394,20 +394,20 @@ class WORKSPACE:
 
         # Inference Phase
         data = self.replay_buffer['train'].sample(self.train_cfg.num_eval_sample)
-        obs  = data['observation']['raw']
-        goal = data['observation']['goal'].detach().clone()  # no noise
+        raw_observations = data['observation']['raw_obs']
+        critic_backward_obs = data['observation']['critic_B_obs'].detach().clone()  # no noise
 
-        reward = self.reward_fn.inference(obs, cmd, task)
+        reward = self.reward_fn.inference(raw_obs=raw_observations, cmd=cmd, task=task)
 
-        z_r = self.agent.reward_inference(goal, reward.T)
+        z_r = self.agent.reward_inference(next_critic_backward_obs=critic_backward_obs, reward=reward.T)
         z_r = z_r.expand(self.eval_env.num_envs, -1)  # type: ignore
 
         # Start Simulation
         td, _ = self.eval_env.reset()
 
         for _ in range(250):
-            obs = td['obs']
-            action = self.agent.act(obs['policy'], z_r, mean=True)
+            observations = td['obs']
+            action = self.agent.act(actor_obs=observations['actor_obs'], z=z_r, mean=True)
             td, _, _, _, info = self.eval_env.step(action)
             
             self.eval_metrics.update(
@@ -439,12 +439,12 @@ def main():
 
     env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg = env_cfg_from_hydra(hydra_cfg)
 
-    # update obs_dim and action_dim for 'agent_cfg', will influence 'agent.model'
-    hydra_cfg.agent.model.policy_dim     = env_cfg.policy_space      # type: ignore
-    hydra_cfg.agent.model.obs_dim        = env_cfg.critic_forward_space   # type: ignore
-    hydra_cfg.agent.model.goal_dim       = env_cfg.critic_backward_space  # type: ignore
-    hydra_cfg.agent.model.critic_dim     = env_cfg.critic_reg_space       # type: ignore
-    hydra_cfg.agent.model.action_dim     = env_cfg.action_space
+    # Copy the environment's observation and action dimensions into the model config.
+    hydra_cfg.agent.model.actor_obs_dim = env_cfg.actor_obs_space      # type: ignore
+    hydra_cfg.agent.model.critic_forward_obs_dim = env_cfg.critic_forward_space   # type: ignore
+    hydra_cfg.agent.model.critic_backward_obs_dim = env_cfg.critic_backward_space  # type: ignore
+    hydra_cfg.agent.model.critic_reg_obs_dim = env_cfg.critic_reg_space       # type: ignore
+    hydra_cfg.agent.model.action_dim     = env_cfg.action_dim
     hydra_cfg.train.replay_buffer_capacity = hydra_cfg.env.num_envs * hydra_cfg.train.replay_buffer_N
     hydra_cfg.env.action_scale           = env_cfg.action_scale      # type: ignore
 
