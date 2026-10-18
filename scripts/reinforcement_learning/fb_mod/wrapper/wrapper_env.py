@@ -185,9 +185,9 @@ class FB_VecEnvWrapper:
         td = {
             'obs':         copy.deepcopy(obs_dict),
             'time':        self.env.unwrapped.episode_length_buf.unsqueeze(-1).clone(), # type: ignore
-            'done':        torch.zeros(size=obs_dict['actor_obs'].shape[0], device=self.device, requires_grad=False),
-            'reward_task': torch.zeros(size=obs_dict['actor_obs'].shape[0], device=self.device, requires_grad=False),
-            'reward_reg':  torch.zeros(size=obs_dict['actor_obs'].shape[0], device=self.device, requires_grad=False)
+            'done':        torch.zeros(size=(obs_dict['actor_obs'].shape[0],), device=self.device, requires_grad=False),
+            'reward_task': torch.zeros(size=(obs_dict['actor_obs'].shape[0],), device=self.device, requires_grad=False),
+            'reward_reg':  torch.zeros(size=(obs_dict['actor_obs'].shape[0],), device=self.device, requires_grad=False)
         }
 
         info = {

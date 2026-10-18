@@ -47,6 +47,15 @@ class FbManagerBasedRLEnv(ManagerBasedRLEnv):
         self._fb_reward_metrics: dict[str, torch.Tensor] = {}
         self._fb_env_metrics: dict[str, torch.Tensor] = {}
 
+    def set_debug_vis(self, debug_vis: bool):
+        """Toggle command markers through Isaac Lab's command manager.
+
+        FB training and playback call this environment-level interface when
+        entering and leaving evaluation, including headless video recording.
+        """
+
+        self.command_manager.set_debug_vis(debug_vis=debug_vis)
+
     @property
     def desired_velocity(self) -> torch.Tensor:
         """Return the representative velocity command used for evaluation."""

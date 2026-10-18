@@ -80,6 +80,7 @@ def main():
         assert set(observations) == {"actor_obs", "critic_F_obs", "critic_B_obs", "critic_reg_obs", "raw_obs"}
         for name, dim in (("actor_obs", 45), ("critic_F_obs", 34), ("critic_B_obs", 10), ("critic_reg_obs", 54)):
             assert observations[name].shape == (2, dim)
+        env.unwrapped.set_debug_vis(debug_vis=True)
         for _ in range(4):
             observations, reward, terminated, truncated, extras = env.step(
                 action=torch.zeros(size=(2, 12), device=env.unwrapped.device)
@@ -87,6 +88,7 @@ def main():
             assert torch.isfinite(input=reward).all()
             assert "rew_dict" in extras
             assert env.unwrapped.get_reg_reward().shape == (2,)
+        env.unwrapped.set_debug_vis(debug_vis=False)
         print(f"PASS reset/step: {args_cli.task}")
     finally:
         env.close()
