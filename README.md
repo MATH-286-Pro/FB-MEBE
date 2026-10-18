@@ -74,6 +74,16 @@ python -m pip install -e ./source/fb_agent
 
 ## Training
 
+Use the main FB training launcher to record training/evaluation videos and log to W&B by default:
+
+```bash
+bash bash/train.sh
+ROBOT=go2 bash bash/train.sh wandb.entity=YOUR_ENTITY wandb.project=YOUR_PROJECT
+VIDEO_EVAL=false NUM_ENVS=64 bash bash/train.sh agent.compile=false
+```
+
+This entry point defaults to Go1 and reuses the runtime and overrides below. W&B uses the entity/project in the Hydra config unless overridden; log in to W&B in the training environment before running. Videos are saved in the experiment's `videos_pretrain/` and `videos_eval/` directories. Set `VIDEO_TRAIN=false`, `VIDEO_EVAL=false`, or `USE_WANDB=false` to disable individual features.
+
 ```bash
 bash bash/list_env.sh
 bash bash/fb_pretrain.sh                         # FB agent + Go1 (default)
