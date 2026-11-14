@@ -4,6 +4,7 @@
 # LICENSE file in the root directory of this source tree.
 
 import dataclasses
+import math
 import torch
 import torch.nn.functional as F
 from typing import Dict, Tuple
@@ -33,7 +34,15 @@ class GOAL_RANGE:
 
 class FBAgent:
     def __init__(self, **kwargs):
+        for role in ("forward", "backward"):
+            legacy_name = f"fb_td_{role}_clip_grad_norm"
+            if kwargs.get("train", {}).get(legacy_name) is not None:
+                raise ValueError(f"train.{legacy_name} clipped only fb_offdiag; use train.fb_main_{role}_clip_grad_norm to clip fb_offdiag + fb_diag together")
         self.cfg = config_from_dict(kwargs, AGENT_CFG)
+        for name in ("fb_main_forward_clip_grad_norm", "fb_main_backward_clip_grad_norm"):
+            limit = getattr(self.cfg.train, name)
+            if limit is not None and (not math.isfinite(limit) or limit <= 0):
+                raise ValueError(f"train.{name} must be a finite positive value or null")
         self.cfg.train.fb_target_tau = float(min(max(self.cfg.train.fb_target_tau, 0), 1))
         self._model = FBModel(**dataclasses.asdict(self.cfg.model))
         self.setup_training()
@@ -112,6 +121,13 @@ class FBAgent:
     def setup_compile(self):
         print(f"compile {self.cfg.compile}")
         if self.cfg.compile:
+            if self.cfg.train.fb_main_forward_clip_grad_norm is not None or self.cfg.train.fb_main_backward_clip_grad_norm is not None:
+                # AOTAutograd must keep saved buffers for the second backward.
+                # This process-wide compiler option is only changed when FB-main
+                # clipping is enabled; older Torch versions have no donation flag.
+                import torch._functorch.config as functorch_config
+                if hasattr(functorch_config, "donated_buffer"):
+                    functorch_config.donated_buffer = False
             mode = "reduce-overhead" if not self.cfg.cudagraphs else None
             print(f"compiling with mode '{mode}'")
             self.update_fb = torch.compile(self.update_fb, mode=mode)  # use fullgraph=True to debug for graph breaks
@@ -278,14 +294,14 @@ class FBAgent:
         diff = Ms - discount * target_M  # num_parallel x batch x batch
         fb_offdiag = 0.5 * (diff * self.off_diag).pow(2).sum() / self.off_diag_sum
         fb_diag = -torch.diagonal(Ms, dim1=1, dim2=2).mean() * Ms.shape[0]
-        fb_loss = fb_offdiag + fb_diag
+        fb_main_loss = fb_offdiag + fb_diag
 
         # compute orthonormality loss for backward embedding
         Cov = torch.matmul(B, B.T)
         orth_loss_diag = -Cov.diag().mean()
         orth_loss_offdiag = 0.5 * (Cov * self.off_diag).pow(2).sum() / self.off_diag_sum
         orth_loss = orth_loss_offdiag + orth_loss_diag
-        fb_loss += self.cfg.train.ortho_coef * orth_loss
+        fb_loss = fb_main_loss + self.cfg.train.ortho_coef * orth_loss
 
         q_loss = torch.zeros(1, device=z.device, dtype=z.dtype)
         if q_loss_coef is not None:
@@ -304,7 +320,14 @@ class FBAgent:
         # optimize FB
         self.forward_optimizer.zero_grad(set_to_none=True)
         self.backward_optimizer.zero_grad(set_to_none=True)
-        fb_loss.backward()
+        fb_main_clip_metrics = {}
+        if self.cfg.train.fb_main_forward_clip_grad_norm is not None or self.cfg.train.fb_main_backward_clip_grad_norm is not None:
+            auxiliary_loss = self.cfg.train.ortho_coef * orth_loss
+            if q_loss_coef is not None:
+                auxiliary_loss = auxiliary_loss + q_loss_coef * q_loss
+            fb_main_clip_metrics = self._backward_fb_with_main_clipping(main_loss=fb_main_loss, auxiliary_loss=auxiliary_loss)
+        else:
+            fb_loss.backward()
         
         # 记录梯度绝对值大小（在 clip 之前）
         with torch.no_grad():
@@ -337,6 +360,7 @@ class FBAgent:
                 "B_norm": torch.norm(B, dim=-1).mean(),
                 "z_norm": torch.norm(z, dim=-1).mean(),
                 "fb_loss": fb_loss,
+                "fb_main_loss": fb_main_loss,
                 "fb_diag": fb_diag,
                 "fb_offdiag": fb_offdiag,
                 "fb_q_loss": q_loss,
@@ -348,7 +372,33 @@ class FBAgent:
                 "backward_grad_abs_mean": backward_grad_abs_mean,
                 "backward_grad_abs_max": backward_grad_abs_max,
             }
+        output_metrics.update(fb_main_clip_metrics)
         return output_metrics
+
+    @torch.compiler.disable
+    def _backward_fb_with_main_clipping(self, main_loss, auxiliary_loss):
+        """Accumulate clipped FB (offdiag + diag) plus auxiliary gradients into .grad.
+
+        The caller clears gradients first and applies any final aggregate clipping
+        afterwards. Norms are over all parameters of each selected network.
+        Keep gradient-buffer orchestration eager; the forward and its generated
+        backward kernels remain compiled by the surrounding update_fb function.
+        """
+        main_loss.backward(retain_graph=True)
+        metrics = {}
+        for role, parameters, limit in (
+            ("forward", self._forward_map_paramlist, self.cfg.train.fb_main_forward_clip_grad_norm),
+            ("backward", self._backward_map_paramlist, self.cfg.train.fb_main_backward_clip_grad_norm),
+        ):
+            if limit is not None:
+                before = torch.nn.utils.clip_grad_norm_(parameters=parameters, max_norm=limit)
+                metrics[f"fb_main_{role}_grad_l2_before_clip"] = before.detach().clone()
+                metrics[f"fb_main_{role}_grad_l2_after_clip"] = torch.stack(tensors=[p.grad.detach().float().square().sum() for p in parameters if p.grad is not None]).sum().sqrt()
+                metrics[f"fb_main_{role}_clip_scale"] = (limit / (before.detach() + 1e-6)).clamp(max=1.0).clone()
+        # Reuse the forward graph. No subtraction of a potentially huge FB-main
+        # gradient from the total, which would lose small auxiliary contributions.
+        auxiliary_loss.backward()
+        return metrics
 
     def update_actor(
         self,

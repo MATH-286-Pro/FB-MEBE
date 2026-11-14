@@ -19,6 +19,9 @@ class TRAIN_CFG:
 
     weight_decay:    float = 0.0
     clip_grad_norm:  float | None = None
+    # Clip FB offdiag + diag together before adding orthogonality and Q gradients.
+    fb_main_forward_clip_grad_norm: float | None = None
+    fb_main_backward_clip_grad_norm: float | None = None
 
     fb_target_tau:     float = 0.01
     critic_target_tau: float = 0.005

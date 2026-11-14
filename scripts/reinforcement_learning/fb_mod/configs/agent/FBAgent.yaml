@@ -18,6 +18,9 @@ train:
 
   weight_decay:   0.0
   clip_grad_norm: 
+  # Per-network FB-main (offdiag + diag) caps, before adding orthogonality/Q gradients.
+  fb_main_forward_clip_grad_norm: null
+  fb_main_backward_clip_grad_norm: null
   
   # target network update
   fb_target_tau:     0.01

@@ -84,6 +84,8 @@ VIDEO_EVAL=false NUM_ENVS=64 bash bash/train.sh agent.compile=false
 
 This entry point defaults to Go1 and reuses the runtime and overrides below. W&B uses the entity/project in the Hydra config unless overridden; log in to W&B in the training environment before running. Videos are saved in the experiment's `videos_pretrain/` and `videos_eval/` directories. Set `VIDEO_TRAIN=false`, `VIDEO_EVAL=false`, or `USE_WANDB=false` to disable individual features.
 
+To clip the combined gradient of `fb_offdiag + fb_diag` before adding orthogonality and Q gradients, use the optional [FB main gradient clipping](docs/fb-main-gradient-clipping.md) settings. F and B have independent thresholds, disabled by default.
+
 ```bash
 bash bash/list_env.sh
 bash bash/fb_pretrain.sh                         # FB agent + Go1 (default)
